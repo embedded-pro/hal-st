@@ -155,7 +155,7 @@ class Coprocessor:
                 self.board.command(f"copro.open journal={self.journal}")
             elif line.startswith("EVT copro outcome"):
                 outcome = fields(line)
-                if outcome["outcome"] in ("plandone", "stepfailed", "powercyclerequired"):
+                if outcome["outcome"] in ("plandone", "stepfailed", "powercyclerequired", "secureareanotreleased"):
                     return outcome
         raise BenchError("plan did not end")
 

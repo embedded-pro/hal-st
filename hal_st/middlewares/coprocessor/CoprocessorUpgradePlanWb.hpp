@@ -41,7 +41,8 @@ namespace hal
         stackNeedsNewerServices,
         pendingUpgradeWithoutImage,
         doesNotFit,
-        layoutOverlap
+        layoutOverlap,
+        secureAreaNotReleased
     };
 
     struct UpgradePlan
@@ -62,7 +63,10 @@ namespace hal
         uint32_t lowestAddress = 0;
         uint32_t flashSize = 0;
         uint32_t sectorSize = 0;
+        uint32_t lowestSecureFlashStartWithoutStack = 0;
     };
+
+    bool SecureAreaNotReleased(const CoprocessorInformation& information, const InstallLimits& limits);
 
     std::optional<uint32_t> CoprocessorInstallAddress(const StagedCoprocessorImage& image, uint32_t secureFlashStart, CoprocessorVersion runningServices, const InstallLimits& limits);
 

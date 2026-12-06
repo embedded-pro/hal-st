@@ -118,7 +118,8 @@ namespace hal
 
     InstallLimits WirelessCoprocessorUpgradeWb::Limits() const
     {
-        return { journal.End(), flash.TotalSize(), flash.SizeOfSector(flash.SectorOfAddress(journal.Start())) };
+        auto top = std::min(flash.TotalSize(), config.firmwareUpgradeServicesStart);
+        return { journal.End(), flash.TotalSize(), flash.SizeOfSector(flash.SectorOfAddress(journal.Start())), top - std::min(top, config.maxPairingDataSize) };
     }
 
     void WirelessCoprocessorUpgradeWb::AddOverlaps(Overlaps& overlaps, Area area, Region region) const
@@ -427,6 +428,14 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::Retry()
     {
+        information = firmwareUpgradeServices.ReadInformation();
+
+        if (SecureAreaNotReleased(information, Limits()))
+        {
+            Stop(Result::secureAreaNotReleased);
+            return;
+        }
+
         if (journal.Retries() >= config.maxRetries)
         {
             Fail();
@@ -441,12 +450,17 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::Fail()
     {
+        Stop(Result::stepFailed);
+    }
+
+    void WirelessCoprocessorUpgradeWb::Stop(Result result)
+    {
         auto index = journal.CurrentStep();
         auto action = CurrentStep().action;
 
-        journal.Erase([this, index, action]()
+        journal.Erase([this, result, index, action]()
             {
-                Report(Result::stepFailed, index, action);
+                Report(result, index, action);
             });
     }
 

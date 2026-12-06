@@ -213,6 +213,26 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, install_still_running_after_a_reset_is_
     EXPECT_EQ(1, internalFlash.installAreaErases);
 }
 
+TEST_F(WirelessCoprocessorUpgradeWbTest, install_that_leaves_the_secure_area_without_stack_stops_without_retry)
+{
+    fake.services = { 2, 2, 0 };
+    fake.stack = hal::CoprocessorVersion{ 1, 24, 0 };
+    fake.stackStart = 50 * sector;
+    fake.abortKeepingSecureArea = true;
+    Boot();
+    ExecuteAllActions();
+    Stage(2, hal::test::MakeStackImage(1, 23, 0));
+
+    hal::PlanOptions options;
+    options.allowWirelessStackDowngrade = true;
+    StartPlan(upgrade->MakePlan(options));
+
+    ASSERT_EQ(Result::secureAreaNotReleased, outcomes.back().result);
+    EXPECT_EQ(UpgradeAction::installWirelessStack, outcomes.back().action);
+    EXPECT_EQ(1, fake.upgrades);
+    EXPECT_EQ(hal::PlanRefusal::secureAreaNotReleased, upgrade->MakePlan(options).refusal);
+}
+
 TEST_F(WirelessCoprocessorUpgradeWbTest, pending_services_upgrade_is_finished_before_the_delete)
 {
     fake.running = hal::RunningFirmware::firmwareUpgradeServices;

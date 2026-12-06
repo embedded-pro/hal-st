@@ -201,6 +201,27 @@ TEST_F(CoprocessorUpgradePlanWbTest, refuses_services_image_that_does_not_fit)
     EXPECT_EQ(hal::PlanRefusal::doesNotFit, Plan().refusal);
 }
 
+TEST_F(CoprocessorUpgradePlanWbTest, refuses_when_secure_area_is_kept_without_stack)
+{
+    information.firmwareUpgradeServices = { 2, 2, 0 };
+    information.wirelessStack = std::nullopt;
+    limits.lowestSecureFlashStartWithoutStack = 0xf0000;
+    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 23, 0 }, 129460, true);
+
+    EXPECT_EQ(hal::PlanRefusal::secureAreaNotReleased, Plan().refusal);
+}
+
+TEST_F(CoprocessorUpgradePlanWbTest, installs_when_secure_area_is_released_without_stack)
+{
+    information.firmwareUpgradeServices = { 2, 2, 0 };
+    information.wirelessStack = std::nullopt;
+    information.secureFlashStart = 0xf0000;
+    limits.lowestSecureFlashStartWithoutStack = 0xf0000;
+    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 23, 0 }, 129460, true);
+
+    EXPECT_EQ(hal::PlanRefusal::none, Plan().refusal);
+}
+
 TEST_F(CoprocessorUpgradePlanWbTest, nothing_staged_is_nothing_to_do)
 {
     EXPECT_EQ(hal::PlanRefusal::nothingToDo, Plan().refusal);

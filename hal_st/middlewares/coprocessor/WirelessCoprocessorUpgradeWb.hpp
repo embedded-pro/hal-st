@@ -24,7 +24,8 @@ namespace hal
             stepDone,
             planDone,
             stepFailed,
-            powerCycleRequired
+            powerCycleRequired,
+            secureAreaNotReleased
         };
 
         struct Outcome
@@ -74,6 +75,8 @@ namespace hal
 
             Timing timing;
             uint8_t maxRetries = 2;
+            uint32_t firmwareUpgradeServicesStart = 0xf4000;
+            uint32_t maxPairingDataSize = 0x4000;
         };
 
         WirelessCoprocessorUpgradeWb(hal::Flash& internalFlash, uint32_t journalSector, CoprocessorImageStagingWb& staging, FirmwareUpgradeServices& firmwareUpgradeServices,
@@ -112,6 +115,7 @@ namespace hal
         bool Confirmed(const UpgradeStep& step) const;
         void Retry();
         void Fail();
+        void Stop(Result result);
         void PowerCycleRequired();
 
         const UpgradeStep& CurrentStep() const;

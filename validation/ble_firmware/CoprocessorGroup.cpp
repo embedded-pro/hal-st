@@ -36,7 +36,7 @@ namespace validation
 
         const char* ToText(hal::WirelessCoprocessorUpgradeWb::Result result)
         {
-            constexpr std::array<const char*, 5> names{ "idle", "stepdone", "plandone", "stepfailed", "powercyclerequired" };
+            constexpr std::array<const char*, 6> names{ "idle", "stepdone", "plandone", "stepfailed", "powercyclerequired", "secureareanotreleased" };
             return names[static_cast<uint8_t>(result)];
         }
 
@@ -48,7 +48,7 @@ namespace validation
 
         const char* ToText(hal::PlanRefusal refusal)
         {
-            constexpr std::array<const char*, 7> names{ "none", "nothingtodo", "intermediatemissing", "stackneedsnewerservices", "pendingupgradewithoutimage", "doesnotfit", "layoutoverlap" };
+            constexpr std::array<const char*, 8> names{ "none", "nothingtodo", "intermediatemissing", "stackneedsnewerservices", "pendingupgradewithoutimage", "doesnotfit", "layoutoverlap", "secureareanotreleased" };
             return names[static_cast<uint8_t>(refusal)];
         }
 

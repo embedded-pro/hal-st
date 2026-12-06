@@ -2,7 +2,7 @@
 title: "STM32WB55 wireless coprocessor upgrade"
 type: architecture
 status: approved
-version: 2.2.0
+version: 2.3.0
 date: 2026-12-06
 ---
 
@@ -98,7 +98,7 @@ To upgrade:
    `hal::CoprocessorImageIntegrity`, for instance a SHA-256 against the digest received with the image.
    `End` reads the image back, runs the integrity check and parses the footer; only an image that passes is staged.
 4. `upgrade.MakePlan()` returns the steps, or a refusal: `nothingToDo`, `intermediateMissing`, `stackNeedsNewerServices`,
-   `pendingUpgradeWithoutImage`, `doesNotFit` or `layoutOverlap`.
+   `pendingUpgradeWithoutImage`, `doesNotFit`, `layoutOverlap` or `secureAreaNotReleased`.
 5. `upgrade.Start(plan)`. The device resets several times. After each reset, the plan continues from `Resume()`.
    Each step reports `stepDone`; the end reports `planDone`.
 
@@ -122,6 +122,13 @@ To upgrade:
   after the power cycle, `Resume()` continues the plan.
 - **FUS that never ran.** It reports an error state until the device resets once. As ST's BLE_Ota application does,
   the component resets the device once before the first command.
+- **Secure area not released.** An interrupted install can leave no stack and SFSA below the FUS default
+  (0xF4, or 0xF0 with FUS v2 pairing data; AN5185 table 5). FUS does not recover this by itself. A retry that finds this state
+  gives `secureAreaNotReleased` and erases the journal; `MakePlan()` refuses with `secureAreaNotReleased`. The threshold is
+  `Config::firmwareUpgradeServicesStart` minus `Config::maxPairingDataSize`. AN5185 FAQ: erase all flash below SFSA, then
+  power off and on. That erases the application: use STM32CubeProgrammer.
+- **No flash writes during a FUS command.** AN5185 §1.5: CPU1 and SWD must not write or erase flash or option bytes, or change
+  PWR or RCC, during an install or delete. Disconnect the debugger: FUS resets the device several times.
 - **FUS left running.** When FUS runs and a stack is installed, `MakePlan()` returns a plan that starts the stack.
 
 ## Limits

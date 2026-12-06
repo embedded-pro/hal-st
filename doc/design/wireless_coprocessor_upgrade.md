@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.5.0
+version: 0.6.0
 date: 2026-12-06
 ---
 
@@ -188,6 +188,12 @@ The component reports "power cycle required" and keeps the journal when:
 
 Only a power cycle clears this state; software cannot do it. After the power cycle, *Resume* continues the plan.
 
+The component reports "secure area not released", erases the journal and stops when a retry finds no stack and a secure flash
+start below the lowest start without a stack (the upgrade services start minus the largest pairing data area, configurable).
+The upgrade services do not recover this state by themselves; a retry cannot help. *Make plan* refuses a plan in this state.
+The vendor recovery erases all flash below the secure flash start, then power cycles the device. That erases the application,
+so only an external programmer can do it.
+
 A pending upgrade services upgrade blocks the delete command. Rule 3 of the plan finishes that upgrade before any delete.
 The component also checks the table before the delete and fails the step instead of sending a delete that the upgrade services refuse.
 
@@ -214,6 +220,8 @@ Before each copy, the component checks the install address again, because a dele
 - A slot descriptor written partly by a power loss has no valid marker: the slot holds no image. Each scan checks the image checksum.
 - The install area is below the secure flash start. With a stack installed, a large stack image fits only after a delete.
   The install area after a delete is known only after the delete; the copy checks it.
+- During an upgrade services command, the application and the debug port must not write flash or option bytes, or change the
+  power or clock configuration. The device resets several times during the command; a debugger connected through it can lose the target.
 - A power loss during the upgrade services self-update can leave the coprocessor unresponsive until a power cycle (bench finding, issue #158).
 - The vendor programmer writes to the first application sectors during its own upgrade commands. This component writes only
   the journal, the install area and the staging slots.

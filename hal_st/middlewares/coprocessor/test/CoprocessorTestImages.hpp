@@ -99,7 +99,7 @@ namespace hal::test
             information.firmwareUpgradeServices = services;
             information.wirelessStack = stack;
             information.wirelessStackType = stack ? 1 : 0;
-            information.secureFlashStart = stack ? stackStart : servicesStart;
+            information.secureFlashStart = stack || secureAreaKept ? stackStart : servicesStart;
             information.firmwareUpgradeServicesUpgradePending = pending;
             if (running == RunningFirmware::firmwareUpgradeServices)
                 information.lastFirmwareUpgradeServicesState = pending ? 0x20 : 0x00;
@@ -141,7 +141,12 @@ namespace hal::test
         {
             ++upgrades;
             auto image = FindImage();
-            if (image && idlePollsBeforeInstalled != 0)
+            if (abortKeepingSecureArea)
+            {
+                stack = std::nullopt;
+                secureAreaKept = true;
+            }
+            else if (image && idlePollsBeforeInstalled != 0)
             {
                 deferredInstall = image;
                 pollsUntilInstalled = idlePollsBeforeInstalled;
@@ -267,6 +272,8 @@ namespace hal::test
         bool falseError = false;
         bool errorUntilReset = false;
         bool hangPending = false;
+        bool abortKeepingSecureArea = false;
+        bool secureAreaKept = false;
         uint8_t busyPolls = 0;
         uint8_t errorPolls = 0;
         uint8_t errorPollsAfterCommand = 0;

@@ -122,6 +122,11 @@ namespace hal
         };
     }
 
+    bool SecureAreaNotReleased(const CoprocessorInformation& information, const InstallLimits& limits)
+    {
+        return !information.wirelessStack && information.secureFlashStart < limits.lowestSecureFlashStartWithoutStack;
+    }
+
     std::optional<uint32_t> CoprocessorInstallAddress(const StagedCoprocessorImage& image, uint32_t secureFlashStart, CoprocessorVersion runningServices, const InstallLimits& limits)
     {
         uint32_t below = image.size;
@@ -144,6 +149,12 @@ namespace hal
     UpgradePlan MakeCoprocessorUpgradePlan(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits, const PlanOptions& options)
     {
         UpgradePlan plan;
+        if (SecureAreaNotReleased(information, limits))
+        {
+            plan.refusal = PlanRefusal::secureAreaNotReleased;
+            return plan;
+        }
+
         Planner planner(information, images, limits, options, plan);
 
         plan.refusal = planner.AddServicesSteps();
