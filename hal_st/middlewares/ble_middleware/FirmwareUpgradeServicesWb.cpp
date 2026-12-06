@@ -1,6 +1,7 @@
 #include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
 #include "mbox_def.h"
 #include "shci.h"
+#include "stm32wbxx_ll_system.h"
 #include DEVICE_HEADER
 
 namespace hal

@@ -304,15 +304,16 @@ namespace hal
             return;
         }
 
-        auto chunkSize = std::min<uint32_t>(buffer.size(), size - offset);
-        flash.ReadBuffer(infra::Head(infra::MakeByteRange(buffer), chunkSize), ImageStart(slot) + offset, [this, offset, chunkSize]()
+        progress = offset;
+        chunk = infra::Head(infra::MakeByteRange(buffer), std::min<std::size_t>(buffer.size(), size - offset));
+        flash.ReadBuffer(chunk, ImageStart(slot) + offset, [this]()
             {
-                crc.Update(infra::Head(infra::MakeByteRange(buffer), chunkSize));
-                auto padded = RoundUp(chunkSize, writeUnit);
-                std::fill(buffer.begin() + chunkSize, buffer.begin() + padded, erasedByte);
-                target->WriteBuffer(infra::Head(infra::MakeByteRange(buffer), padded), targetAddress + offset, [this, offset, chunkSize]()
+                crc.Update(chunk);
+                auto padded = RoundUp(static_cast<uint32_t>(chunk.size()), writeUnit);
+                std::fill(buffer.begin() + chunk.size(), buffer.begin() + padded, erasedByte);
+                target->WriteBuffer(infra::Head(infra::MakeByteRange(buffer), padded), targetAddress + progress, [this]()
                     {
-                        CopyChunk(offset + chunkSize);
+                        CopyChunk(progress + static_cast<uint32_t>(chunk.size()));
                     });
             });
     }
