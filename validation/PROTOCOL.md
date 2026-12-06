@@ -728,6 +728,7 @@ The `copro` group of the BLE image upgrades and downgrades the wireless stack, a
 - `copro.open [journal=<147..254>]` → `OK journal=<page>`; then `EVT copro running=ws|fus` when the coprocessor reports ready, then `EVT copro outcome=...`
 - `copro.info` → `OK running=ws|fus fus=<version> stack=<version>|- sfsa=<offset> pending=0|1 last=<state>|- journal=<page> staged=<slot>:fus|stack:<version>,...|-`: `sfsa` is the secure flash start as an offset in the flash, in decimal; `pending` is 1 while the device information table shows a FUS upgrade in progress
 - `copro.status` → `OK state=<n> error=<n>`: the upgrade services state (0 idle, 1 stack upgrade, 2 FUS upgrade, 3 service, 4 error) and error code of `FUS_GET_STATE`; `ERR unsupported` while the wireless stack runs, because the request restarts it into FUS; usable while a plan runs
+- `copro.fus delete|upgrade|start` → `OK accepted=0|1`: sends one FUS command (`FW_DELETE`, `FW_UPGRADE`, `START_WS`) outside a plan, for recovery on the bench; `ERR unsupported` while the wireless stack runs. FUS resets the device; send `copro.open` after `EVT boot`
 - `copro.layout` → `OK overlaps=<n> <area>:<region>...`: area 0 journal, 1 install area, 2 staging; region 255 is another upgrade area
 - `copro.begin <slot> <size>` → `OK` when the slot is erased; `ERR range` for a size above the slot
 - `copro.write <hex>` → `OK`: the next bytes of the image, at most 120
@@ -735,7 +736,7 @@ The `copro` group of the BLE image upgrades and downgrades the wireless stack, a
 - `copro.discard <slot>` → `OK`
 - `copro.plan [downgrade=0|1]` → `OK refusal=<refusal> steps=<action>:<slot>:<version>,...|-`; `refusal` is `none`, `nothingtodo`, `intermediatemissing`, `stackneedsnewerservices`, `pendingupgradewithoutimage`, `doesnotfit` or `layoutoverlap`; `action` is `installfus`, `deletestack`, `installstack` or `startstack`. `downgrade=1` allows an older stack
 - `copro.start [downgrade=0|1]` → as `copro.plan`, and starts the plan; `ERR failed` for a refused plan
-- `EVT copro outcome=idle|stepdone|plandone|stepfailed|powercyclerequired step=<n> action=<action>` followed by the fields of `copro.info` up to `last`
+- `EVT copro outcome=idle|stepdone|plandone|stepfailed|powercyclerequired step=<n> action=<action>` followed by the fields of `copro.info` up to `last`, then `fusstate=<n> fuserror=<n>`: the last FUS state other than idle that the upgrade read since the boot, as `copro.status` prints it
 
 ## Not available on these boards
 

@@ -21,6 +21,19 @@ namespace validation
 
         std::optional<hal::SystemTransportLayerWb> transport;
 
+        enum class FusCommand : uint8_t
+        {
+            remove,
+            upgrade,
+            start
+        };
+
+        constexpr std::array<services::HilChoice<FusCommand>, 3> fusCommandChoices{ {
+            { "delete", FusCommand::remove },
+            { "upgrade", FusCommand::upgrade },
+            { "start", FusCommand::start },
+        } };
+
         const char* ToText(hal::WirelessCoprocessorUpgradeWb::Result result)
         {
             constexpr std::array<const char*, 5> names{ "idle", "stepdone", "plandone", "stepfailed", "powercyclerequired" };
@@ -94,6 +107,7 @@ namespace validation
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Open>("copro.open", "[journal=<page>]", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Info>("copro.info", "", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Status>("copro.status", "", *this, context.response),
+              services::HilBind<CoprocessorCommands, &CoprocessorCommands::Fus>("copro.fus", "delete|upgrade|start", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Layout>("copro.layout", "", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Begin>("copro.begin", "<slot> <size>", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Write>("copro.write", "<hex>", *this, context.response),
@@ -187,6 +201,7 @@ namespace validation
         auto line = context.response.Event("copro");
         line << " outcome=" << ToText(outcome.result) << " step=" << static_cast<uint32_t>(outcome.step) << " action=" << ToText(outcome.action);
         PrintInformation(line, outcome.information);
+        line << " fusstate=" << static_cast<uint32_t>(outcome.lastStatus.state) << " fuserror=" << static_cast<uint32_t>(outcome.lastStatus.errorCode);
     }
 
     HilStatus CoprocessorCommands::NeedReady() const
@@ -235,6 +250,35 @@ namespace validation
 
         auto status = firmwareUpgradeServices.GetStatus();
         context.response.Ok() << " state=" << static_cast<uint32_t>(status.state) << " error=" << static_cast<uint32_t>(status.errorCode);
+        return HilStatus::done;
+    }
+
+    HilStatus CoprocessorCommands::Fus(const services::HilArguments& arguments)
+    {
+        if (!arguments.Shape(1, 1, {}))
+            return HilStatus::usage;
+
+        auto status = HilStatus::done;
+        auto command = FusCommand::start;
+        arguments.SelectAt(0, command, fusCommandChoices, status);
+        if (status != HilStatus::done)
+            return status;
+
+        if (auto ready = NeedReady(); ready != HilStatus::done)
+            return ready;
+
+        if (upgrade->Information().runningFirmware != hal::RunningFirmware::firmwareUpgradeServices)
+            return HilStatus::unsupported;
+
+        bool accepted = false;
+        if (command == FusCommand::remove)
+            accepted = firmwareUpgradeServices.DeleteWirelessStack();
+        else if (command == FusCommand::upgrade)
+            accepted = firmwareUpgradeServices.Upgrade();
+        else
+            accepted = firmwareUpgradeServices.StartWirelessStack();
+
+        context.response.Ok() << " accepted=" << (accepted ? "1" : "0");
         return HilStatus::done;
     }
 

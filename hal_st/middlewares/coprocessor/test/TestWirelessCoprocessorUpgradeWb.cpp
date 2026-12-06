@@ -143,6 +143,8 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, bench_upgrade_completes_across_resets_a
     EXPECT_EQ(hal::RunningFirmware::wirelessStack, fake.running);
     EXPECT_EQ(3, fake.upgrades);
     EXPECT_EQ(1, fake.deletes);
+    EXPECT_EQ(hal::FirmwareUpgradeServices::State::error, outcomes.back().lastStatus.state);
+    EXPECT_EQ(0x0f, outcomes.back().lastStatus.errorCode);
 }
 
 TEST_F(WirelessCoprocessorUpgradeWbTest, upgrade_completes_without_resets_during_commands)

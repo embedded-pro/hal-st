@@ -33,6 +33,7 @@ namespace hal
             uint8_t step = 0;
             UpgradeAction action = UpgradeAction::startWirelessStack;
             CoprocessorInformation information;
+            FirmwareUpgradeServices::Status lastStatus{ FirmwareUpgradeServices::State::idle, 0 };
         };
 
         struct Region
@@ -107,6 +108,7 @@ namespace hal
         void Copy();
         void Copied();
         void StopPolling();
+        FirmwareUpgradeServices::Status ReadStatus();
         bool Confirmed(const UpgradeStep& step) const;
         void Retry();
         void Fail();
@@ -133,6 +135,7 @@ namespace hal
         bool readingAfterReadyTimeout = false;
         bool resumePending = false;
         uint16_t idlePolls = 0;
+        FirmwareUpgradeServices::Status lastStatus{ FirmwareUpgradeServices::State::idle, 0 };
         uint32_t installAddress = 0;
     };
 }

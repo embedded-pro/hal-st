@@ -295,7 +295,7 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::IssueCommand()
     {
-        if (!journal.ResetForFirstCommandDone() && firmwareUpgradeServices.GetStatus().state == FirmwareUpgradeServices::State::error)
+        if (!journal.ResetForFirstCommandDone() && ReadStatus().state == FirmwareUpgradeServices::State::error)
         {
             journal.Append(CoprocessorUpgradeJournalWb::Mark::resetForFirstCommand, 0, [this]()
                 {
@@ -349,7 +349,7 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::Poll()
     {
-        auto status = firmwareUpgradeServices.GetStatus();
+        auto status = ReadStatus();
 
         if (status.state != FirmwareUpgradeServices::State::idle && status.state != FirmwareUpgradeServices::State::error)
         {
@@ -369,6 +369,16 @@ namespace hal
             StopPolling();
             Retry();
         }
+    }
+
+    FirmwareUpgradeServices::Status WirelessCoprocessorUpgradeWb::ReadStatus()
+    {
+        auto status = firmwareUpgradeServices.GetStatus();
+
+        if (status.state != FirmwareUpgradeServices::State::idle)
+            lastStatus = status;
+
+        return status;
     }
 
     void WirelessCoprocessorUpgradeWb::StopPolling()
@@ -453,6 +463,6 @@ namespace hal
     void WirelessCoprocessorUpgradeWb::Report(Result result, uint8_t step, UpgradeAction action)
     {
         if (onOutcome)
-            onOutcome(Outcome{ result, step, action, information });
+            onOutcome(Outcome{ result, step, action, information, lastStatus });
     }
 }
