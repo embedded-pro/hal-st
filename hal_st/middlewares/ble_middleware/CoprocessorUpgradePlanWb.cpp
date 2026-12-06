@@ -42,10 +42,11 @@ namespace hal
         class Planner
         {
         public:
-            Planner(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits, UpgradePlan& plan)
+            Planner(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits, const PlanOptions& options, UpgradePlan& plan)
                 : information(information)
                 , images(images)
                 , limits(limits)
+                , options(options)
                 , plan(plan)
                 , services(information.firmwareUpgradeServices)
             {}
@@ -74,7 +75,7 @@ namespace hal
             {
                 auto newest = Newest(images, CoprocessorImageType::wirelessStack);
 
-                if (newest == nullptr || (information.wirelessStack && newest->footer.version <= *information.wirelessStack))
+                if (newest == nullptr || !Wanted(newest->footer.version))
                 {
                     if (information.wirelessStack && (!plan.steps.empty() || information.runningFirmware == RunningFirmware::firmwareUpgradeServices))
                         plan.steps.push_back({ UpgradeAction::startWirelessStack, 0, *information.wirelessStack });
@@ -93,6 +94,14 @@ namespace hal
             }
 
         private:
+            bool Wanted(CoprocessorVersion stack) const
+            {
+                if (!information.wirelessStack)
+                    return true;
+
+                return options.allowWirelessStackDowngrade ? stack != *information.wirelessStack : *information.wirelessStack < stack;
+            }
+
             PlanRefusal AddServicesStep(const StagedCoprocessorImage& image)
             {
                 if (!Fits(image, information.secureFlashStart, services, limits))
@@ -107,6 +116,7 @@ namespace hal
             const CoprocessorInformation& information;
             infra::MemoryRange<const StagedCoprocessorImage> images;
             const InstallLimits& limits;
+            const PlanOptions& options;
             UpgradePlan& plan;
             CoprocessorVersion services;
         };
@@ -131,10 +141,10 @@ namespace hal
         return AlignDown(top - below, limits.sectorSize);
     }
 
-    UpgradePlan MakeCoprocessorUpgradePlan(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits)
+    UpgradePlan MakeCoprocessorUpgradePlan(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits, const PlanOptions& options)
     {
         UpgradePlan plan;
-        Planner planner(information, images, limits, plan);
+        Planner planner(information, images, limits, options, plan);
 
         plan.refusal = planner.AddServicesSteps();
         if (plan.refusal == PlanRefusal::none)

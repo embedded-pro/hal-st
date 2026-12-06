@@ -52,6 +52,12 @@ namespace hal
         infra::BoundedVector<UpgradeStep>::WithMaxSize<maxSteps> steps;
     };
 
+    struct PlanOptions
+    {
+        // The upgrade services cannot be downgraded; a stack can, unless anti-rollback is active
+        bool allowWirelessStackDowngrade = false;
+    };
+
     struct InstallLimits
     {
         // Offsets in the internal flash
@@ -63,5 +69,5 @@ namespace hal
     // Where the image goes for the coprocessor to find it: directly below the secure flash start, as AN5185 section 2.1 computes it
     std::optional<uint32_t> CoprocessorInstallAddress(const StagedCoprocessorImage& image, uint32_t secureFlashStart, CoprocessorVersion runningServices, const InstallLimits& limits);
 
-    UpgradePlan MakeCoprocessorUpgradePlan(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits);
+    UpgradePlan MakeCoprocessorUpgradePlan(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits, const PlanOptions& options = PlanOptions());
 }

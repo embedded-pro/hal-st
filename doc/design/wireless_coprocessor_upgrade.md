@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.3.0
+version: 0.4.0
 date: 2026-12-06
 ---
 
@@ -95,7 +95,8 @@ Inputs: the version report and the staged images. The rules, in order:
    add an intermediate step first. No intermediate image staged: refuse (intermediate missing).
 3. Pending upgrade services upgrade and no newer upgrade services image: refuse (pending upgrade without image).
    With an image, rules 1 and 2 repeat the upgrade before any delete.
-4. Take the newest staged stack image. Not newer than the running stack: add no stack steps. The plan never downgrades.
+4. Take the newest staged stack image. Not newer than the running stack: add no stack steps.
+   With the downgrade option, any other version than the running stack is installed. Upgrade services are never downgraded.
 5. Stack image with pairing data migration, and final upgrade services that cannot install that format: refuse (stack needs newer services).
 6. A stack is installed and the stack image does not fit below it: add a delete step before the install.
 7. After an install, add a start step. With no install, add a start step when other steps exist or the upgrade services run.

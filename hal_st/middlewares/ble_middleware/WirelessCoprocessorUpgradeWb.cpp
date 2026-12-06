@@ -100,12 +100,12 @@ namespace hal
         return overlaps;
     }
 
-    UpgradePlan WirelessCoprocessorUpgradeWb::MakePlan() const
+    UpgradePlan WirelessCoprocessorUpgradeWb::MakePlan(const PlanOptions& options) const
     {
         if (!CheckLayout().empty())
             return { PlanRefusal::layoutOverlap, {} };
 
-        return MakeCoprocessorUpgradePlan(information, staging.Staged(), Limits());
+        return MakeCoprocessorUpgradePlan(information, staging.Staged(), Limits(), options);
     }
 
     void WirelessCoprocessorUpgradeWb::Start(const UpgradePlan& plan)

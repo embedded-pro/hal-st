@@ -84,7 +84,7 @@ namespace hal
 
         const CoprocessorInformation& Information() const;
         Overlaps CheckLayout() const;
-        UpgradePlan MakePlan() const;
+        UpgradePlan MakePlan(const PlanOptions& options = PlanOptions()) const;
         void Start(const UpgradePlan& plan);
 
     private:

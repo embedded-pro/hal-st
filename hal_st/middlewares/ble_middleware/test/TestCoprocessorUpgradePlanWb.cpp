@@ -36,9 +36,9 @@ namespace
             Stage(hal::CoprocessorImageType::wirelessStack, { 1, 24, 0 }, 129460, true);
         }
 
-        hal::UpgradePlan Plan() const
+        hal::UpgradePlan Plan(const hal::PlanOptions& options = hal::PlanOptions()) const
         {
-            return hal::MakeCoprocessorUpgradePlan(information, infra::MakeRange(images), limits);
+            return hal::MakeCoprocessorUpgradePlan(information, infra::MakeRange(images), limits, options);
         }
 
         hal::CoprocessorInformation information;
@@ -133,6 +133,32 @@ TEST_F(CoprocessorUpgradePlanWbTest, older_stack_is_not_installed)
     Stage(hal::CoprocessorImageType::wirelessStack, { 1, 16, 0 }, 100000, true);
 
     EXPECT_EQ(hal::PlanRefusal::nothingToDo, Plan().refusal);
+}
+
+TEST_F(CoprocessorUpgradePlanWbTest, older_stack_is_installed_when_downgrade_is_allowed)
+{
+    information.firmwareUpgradeServices = { 2, 2, 0 };
+    information.wirelessStack = hal::CoprocessorVersion{ 1, 24, 0 };
+    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 23, 0 }, 130488, true);
+
+    hal::PlanOptions options;
+    options.allowWirelessStackDowngrade = true;
+    auto plan = Plan(options);
+
+    ASSERT_EQ(hal::PlanRefusal::none, plan.refusal);
+    ASSERT_EQ(2, plan.steps.size());
+    EXPECT_EQ((hal::UpgradeStep{ Action::installWirelessStack, 0, { 1, 23, 0 } }), plan.steps[0]);
+}
+
+TEST_F(CoprocessorUpgradePlanWbTest, services_are_never_downgraded)
+{
+    information.firmwareUpgradeServices = { 2, 2, 0 };
+    Stage(hal::CoprocessorImageType::firmwareUpgradeServices, { 1, 2, 0 }, 24 * 1024);
+
+    hal::PlanOptions options;
+    options.allowWirelessStackDowngrade = true;
+
+    EXPECT_EQ(hal::PlanRefusal::nothingToDo, Plan(options).refusal);
 }
 
 TEST_F(CoprocessorUpgradePlanWbTest, starts_stack_left_stopped_by_the_upgrade_services)

@@ -2,7 +2,7 @@
 title: "STM32WB55 wireless coprocessor upgrade"
 type: architecture
 status: approved
-version: 2.0.0
+version: 2.1.0
 date: 2026-12-06
 ---
 
@@ -126,6 +126,7 @@ To upgrade:
 - An SHCI command blocks the event loop until CPU2 answers it. A CPU2 that never answers blocks until the watchdog resets the device.
 - FUS verifies the image signature itself. ST's images are encrypted and signed, and are installed as delivered.
 - The image footer gives no stack type. The plan compares stack versions only, and installs only a newer stack.
+  `MakePlan(PlanOptions{ true })` also installs an older stack. FUS refuses an older FUS, and the plan never asks for one.
 - After a delete, the install address depends on the new SFSA. The component checks it again before the copy.
 - STM32CubeProgrammer FUS commands write their operator to CPU1 sectors 0 and 1, so the application must be flashed again after them.
   This component writes only the journal sector, the install area and the staging slots.

@@ -152,6 +152,25 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, false_error_before_busy_does_not_end_th
     EXPECT_EQ(3, fake.upgrades);
 }
 
+TEST_F(WirelessCoprocessorUpgradeWbTest, stack_downgrade_completes)
+{
+    fake.services = { 2, 2, 0 };
+    fake.stack = hal::CoprocessorVersion{ 1, 24, 0 };
+    fake.stackStart = 50 * sector;
+    Boot();
+    ExecuteAllActions();
+    Stage(2, hal::test::MakeStackImage(1, 23, 0));
+
+    EXPECT_EQ(hal::PlanRefusal::nothingToDo, upgrade->MakePlan().refusal);
+
+    hal::PlanOptions options;
+    options.allowWirelessStackDowngrade = true;
+    StartPlan(upgrade->MakePlan(options));
+
+    EXPECT_EQ(Result::planDone, outcomes.back().result);
+    EXPECT_EQ((hal::CoprocessorVersion{ 1, 23, 0 }), fake.stack);
+}
+
 TEST_F(WirelessCoprocessorUpgradeWbTest, pending_services_upgrade_is_finished_before_the_delete)
 {
     fake.running = hal::RunningFirmware::firmwareUpgradeServices;
