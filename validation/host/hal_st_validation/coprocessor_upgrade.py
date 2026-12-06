@@ -2,9 +2,8 @@
 
 The `copro` commands are in validation/PROTOCOL.md. The run stages ST's images in internal flash over the terminal,
 starts each plan, and opens the group again after each reset that the upgrade causes. Stack sequence:
-1.24.0 -> 1.23.0 (downgrade), 1.23.0 -> 1.17.0 (downgrade, legacy footer), 1.17.0 -> 1.24.0 (upgrade through a
-delete: the journal sits in the install area of the new stack). The upgrade services are checked for refusals only:
-they cannot be downgraded.
+1.24.0 -> 1.23.0 (downgrade), 1.23.0 -> 1.17.0 (downgrade, legacy footer), 1.17.0 -> 1.24.0 (upgrade). Each plan
+deletes the installed stack first. The upgrade services are checked for refusals only: they cannot be downgraded.
 """
 
 from __future__ import annotations
@@ -21,7 +20,6 @@ from pathlib import Path
 import serial
 
 CHUNK = 112
-PAGE = 0x1000
 DEFAULT_JOURNAL_PAGE = 147
 SERVICES_SLOT = 0
 STACK_SLOTS = (1, 2)
@@ -179,9 +177,9 @@ def services_refused(coprocessor: Coprocessor, images: Path) -> None:
         coprocessor.board.command(f"copro.discard {SERVICES_SLOT}", timeout=60.0)
 
 
-def stack_change(coprocessor: Coprocessor, image: Image, version: str, downgrade: bool, journal: int) -> None:
-    print(f"stack -> {version} ({'downgrade' if downgrade else 'upgrade'}, journal page {journal})")
-    coprocessor.reset(journal)
+def stack_change(coprocessor: Coprocessor, image: Image, version: str, downgrade: bool) -> None:
+    print(f"stack -> {version} ({'downgrade' if downgrade else 'upgrade'})")
+    coprocessor.reset()
     coprocessor.discard_all()
     coprocessor.stage(STACK_SLOTS[0], image)
     if downgrade:
@@ -191,7 +189,7 @@ def stack_change(coprocessor: Coprocessor, image: Image, version: str, downgrade
     expect(plan["refusal"] == "none", "plan accepted")
     outcome = coprocessor.run(downgrade)
     expect(outcome["outcome"] == "plandone", f"plan done: {outcome}")
-    state = coprocessor.reset(DEFAULT_JOURNAL_PAGE)
+    state = coprocessor.reset()
     expect(state.get("stack") == version and state.get("running") == "ws", f"stack {version} runs after a reset: {state}")
 
 
@@ -229,8 +227,7 @@ def main(argv: list[str] | None = None) -> int:
             current = coprocessor.info()
             image = Image.load(arguments.images, f"full_v{step}.bin")
             downgrade = tuple(map(int, step.split("."))) < tuple(map(int, current["stack"].split(".")))
-            journal = DEFAULT_JOURNAL_PAGE if downgrade else int(current["sfsa"]) // PAGE - 1
-            stack_change(coprocessor, image, step, downgrade, journal)
+            stack_change(coprocessor, image, step, downgrade)
     except BenchError as error:
         print(f"FAILED: {error}")
         return 1

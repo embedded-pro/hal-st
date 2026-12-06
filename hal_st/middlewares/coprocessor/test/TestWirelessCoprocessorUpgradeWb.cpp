@@ -197,7 +197,7 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, install_still_running_after_a_reset_is_
     fake.services = { 2, 2, 0 };
     fake.stack = hal::CoprocessorVersion{ 1, 24, 0 };
     fake.stackStart = 50 * sector;
-    fake.idlePollsBeforeInstalled = 100;
+    fake.idlePollsBeforeInstalled = 2;
     Boot();
     ExecuteAllActions();
     Stage(2, hal::test::MakeStackImage(1, 23, 0));
@@ -304,7 +304,7 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, command_that_never_ends_requires_a_powe
     outcomes.clear();
     upgrade->Start(upgrade->MakePlan());
 
-    for (int i = 0; i != 2000 && !Finished(); ++i)
+    for (int i = 0; i != 4000 && !Finished(); ++i)
     {
         ForwardTime(std::chrono::milliseconds(100));
         fake.busyPolls = 255;

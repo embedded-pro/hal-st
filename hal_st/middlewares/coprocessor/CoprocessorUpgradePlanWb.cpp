@@ -85,7 +85,7 @@ namespace hal
                 if (newest->footer.pairingDataMigration && services < servicesWithNvmSections)
                     return PlanRefusal::stackNeedsNewerServices;
 
-                if (information.wirelessStack && !Fits(*newest, information.secureFlashStart, services, limits))
+                if (information.wirelessStack)
                     plan.steps.push_back({ UpgradeAction::deleteWirelessStack, 0, {} });
 
                 plan.steps.push_back({ UpgradeAction::installWirelessStack, newest->slot, newest->footer.version });

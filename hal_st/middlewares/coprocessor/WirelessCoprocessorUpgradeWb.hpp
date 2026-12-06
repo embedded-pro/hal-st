@@ -62,9 +62,9 @@ namespace hal
 
         struct Timing
         {
-            infra::Duration statusPollInterval = std::chrono::milliseconds(100);
-            uint16_t idlePollsBeforeRetry = 300;
-            infra::Duration commandTimeout = std::chrono::seconds(60);
+            infra::Duration statusPollInterval = std::chrono::seconds(10);
+            uint16_t idlePollsBeforeRetry = 3;
+            infra::Duration commandTimeout = std::chrono::minutes(5);
             infra::Duration readyTimeout = std::chrono::seconds(10);
         };
 

@@ -67,15 +67,16 @@ TEST_F(CoprocessorUpgradePlanWbTest, bench_upgrade_goes_through_services_1_2_0_a
     EXPECT_EQ(expected, std::vector<hal::UpgradeStep>(plan.steps.begin(), plan.steps.end()));
 }
 
-TEST_F(CoprocessorUpgradePlanWbTest, stack_that_fits_is_installed_without_delete)
+TEST_F(CoprocessorUpgradePlanWbTest, installed_stack_is_deleted_before_the_install_even_when_the_new_stack_fits)
 {
     StageBenchImages();
 
     auto plan = Plan();
 
     ASSERT_EQ(hal::PlanRefusal::none, plan.refusal);
-    ASSERT_EQ(4, plan.steps.size());
-    EXPECT_EQ(Action::installWirelessStack, plan.steps[2].action);
+    ASSERT_EQ(5, plan.steps.size());
+    EXPECT_EQ(Action::deleteWirelessStack, plan.steps[2].action);
+    EXPECT_EQ(Action::installWirelessStack, plan.steps[3].action);
 }
 
 TEST_F(CoprocessorUpgradePlanWbTest, refuses_services_2_without_1_2_0_from_older_services)
@@ -115,7 +116,8 @@ TEST_F(CoprocessorUpgradePlanWbTest, legacy_stack_installs_over_services_1)
     auto plan = Plan();
 
     ASSERT_EQ(hal::PlanRefusal::none, plan.refusal);
-    EXPECT_EQ(Action::installWirelessStack, plan.steps[0].action);
+    EXPECT_EQ(Action::deleteWirelessStack, plan.steps[0].action);
+    EXPECT_EQ(Action::installWirelessStack, plan.steps[1].action);
 }
 
 TEST_F(CoprocessorUpgradePlanWbTest, skips_images_already_running)
@@ -146,8 +148,9 @@ TEST_F(CoprocessorUpgradePlanWbTest, older_stack_is_installed_when_downgrade_is_
     auto plan = Plan(options);
 
     ASSERT_EQ(hal::PlanRefusal::none, plan.refusal);
-    ASSERT_EQ(2, plan.steps.size());
-    EXPECT_EQ((hal::UpgradeStep{ Action::installWirelessStack, 0, { 1, 23, 0 } }), plan.steps[0]);
+    ASSERT_EQ(3, plan.steps.size());
+    EXPECT_EQ(Action::deleteWirelessStack, plan.steps[0].action);
+    EXPECT_EQ((hal::UpgradeStep{ Action::installWirelessStack, 0, { 1, 23, 0 } }), plan.steps[1]);
 }
 
 TEST_F(CoprocessorUpgradePlanWbTest, services_are_never_downgraded)

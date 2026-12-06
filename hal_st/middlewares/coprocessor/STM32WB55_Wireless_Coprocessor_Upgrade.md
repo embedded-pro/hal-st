@@ -2,7 +2,7 @@
 title: "STM32WB55 wireless coprocessor upgrade"
 type: architecture
 status: approved
-version: 2.3.0
+version: 2.4.0
 date: 2026-12-06
 ---
 
@@ -52,9 +52,11 @@ The image goes where AN5185 section 2.1 and STM32CubeProgrammer put it:
 - Stack, pairing data migration format: `SFSA - size - NVM section`, rounded down to a page; the NVM section size is in the image footer
 - Stack, legacy format: `SFSA - size` under FUS 2.x, and one page lower under FUS 1.x
 
-With a stack installed, the SFSA is the start of that stack. The image must fit between the journal sector and the stack.
-When the new stack does not fit, the plan deletes the old stack first. The SFSA then moves up to the start of FUS, and BLE stops
-until the new stack runs. For that reason every image is staged before the plan starts.
+The plan deletes an installed stack before it installs another, as STM32CubeProgrammer does with `firstinstall=0`
+(AN5185 FAQ). The SFSA then moves up to the start of FUS, and the stack goes to ST's address (0x080D0000 for the full stack 1.21 to 1.24).
+BLE stops until the new stack runs, so every image is staged before the plan starts. Pairing data stays: FUS v2 keeps the NVM
+section on delete. Bench finding (issue #158): FUS 2.2.0 deleted 1.24.0 and then reported `FUS_STATE_IMG_CORRUPTED` for an
+intact 1.23.0 image placed below it, and left SFSA at 0xD0.
 
 ## Use
 
@@ -107,7 +109,7 @@ To upgrade:
 - **Result check.** FUS restarts during a command and its status is not reliable: on the bench each FUS upgrade reported
   `FUS_STATE_ERR_UNKNOWN` and still succeeded. The component confirms each step from the device information table only.
   FUS is not busy between its resets while it installs. A step that the table does not confirm for
-  `Config::timing.idlePollsBeforeRetry` polls (30 s) is retried. Each busy poll and each reset starts that time again.
+  `Config::timing.idlePollsBeforeRetry` polls (3 polls of `Config::timing.statusPollInterval`, 10 s as in ST's BLE_Ota) is retried. Each busy poll and each reset starts that time again.
   A step that the table already shows as done is not repeated after a reset.
 - **Torn writes.** A journal record or a staging descriptor torn by a power loss is ignored. A staged image whose checksum
   changed in flash is not staged after a reset.

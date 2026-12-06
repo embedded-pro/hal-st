@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.6.0
+version: 0.7.0
 date: 2026-12-06
 ---
 
@@ -98,7 +98,8 @@ Inputs: the version report and the staged images. The rules, in order:
 4. Take the newest staged stack image. Not newer than the running stack: add no stack steps.
    With the downgrade option, any other version than the running stack is installed. Upgrade services are never downgraded.
 5. Stack image with pairing data migration, and final upgrade services that cannot install that format: refuse (stack needs newer services).
-6. A stack is installed and the stack image does not fit below it: add a delete step before the install.
+6. A stack is installed: add a delete step before the install. The vendor programmer does the same. With a stack installed,
+   the upgrade services move the new image after the install; on the bench that move failed (issue #158).
 7. After an install, add a start step. With no install, add a start step when other steps exist or the upgrade services run.
 8. An install area below the lowest allowed address: refuse (does not fit). An area that overlaps: refuse (layout overlap).
 9. No step: refuse (nothing to do).
@@ -107,8 +108,7 @@ The version numbers of the intermediate version and of the pairing data migratio
 
 Step order: upgrade services steps, oldest version first; then delete stack; then install stack; then start stack.
 
-Example: old upgrade services and an old stack, with the intermediate and the newest upgrade services and a new stack staged,
-and no room below the old stack, give
+Example: old upgrade services and an old stack, with the intermediate and the newest upgrade services and a new stack staged, give
 `install intermediate → install newest → delete stack → install stack → start stack`.
 
 The install address follows the vendor procedure: the end of the image is directly below the secure flash start.
@@ -149,7 +149,8 @@ stateDiagram-v2
 - Polling: idle and error both count as not busy. The upgrade services restart during an install, and are not busy between restarts
   while the install is not complete. After each poll that is not busy, the component reads the information table. The step is done
   when the table confirms it. The step is retried only when the table has not confirmed it for the settle time (configurable,
-  default 30 s). Each busy poll and each reset starts the settle time again.
+  default 30 s). Each busy poll and each reset starts the settle time again. The poll interval is the vendor's (configurable,
+  default 10 s): each poll is a command that the upgrade services handle during the install.
 - The component writes no flash between the command and the result. A retry erases the install area only when the area differs
   from the staged image. Erasing the area while the upgrade services install from it destroys the old and the new stack
   (bench finding, issue #158).
@@ -218,8 +219,8 @@ Before each copy, the component checks the install address again, because a dele
 - The footer layout and magic values come from the vendor image format. A new format needs a change of the component.
 - The image footer gives no stack type. The plan compares the stack version only.
 - A slot descriptor written partly by a power loss has no valid marker: the slot holds no image. Each scan checks the image checksum.
-- The install area is below the secure flash start. With a stack installed, a large stack image fits only after a delete.
-  The install area after a delete is known only after the delete; the copy checks it.
+- The install area is below the secure flash start. The install area after a delete is known only after the delete; the copy checks it.
+- The radio is not available from the delete until the new stack runs.
 - During an upgrade services command, the application and the debug port must not write flash or option bytes, or change the
   power or clock configuration. The device resets several times during the command; a debugger connected through it can lose the target.
 - A power loss during the upgrade services self-update can leave the coprocessor unresponsive until a power cycle (bench finding, issue #158).
