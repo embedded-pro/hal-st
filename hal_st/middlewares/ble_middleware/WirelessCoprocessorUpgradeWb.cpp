@@ -1,421 +1,302 @@
 #include "hal_st/middlewares/ble_middleware/WirelessCoprocessorUpgradeWb.hpp"
-#include "infra/event/EventDispatcher.hpp"
 #include "infra/util/ReallyAssert.hpp"
-#include DEVICE_HEADER
 #include <algorithm>
 
 namespace hal
 {
     namespace
     {
-        constexpr uint16_t recordMagic = 0x5543;
-        constexpr uint8_t noError = 0x00;
-        constexpr uint8_t unknownError = 0xff;
-        constexpr uint8_t erasedByte = 0xff;
-        constexpr uint32_t installUnconfirmed = 0x100;
-
-        constexpr uint32_t wirelessStackMigrationArea = 0x4000;
-
-        bool Erased(infra::ConstByteRange range)
+        bool Intersect(WirelessCoprocessorUpgradeWb::Region a, WirelessCoprocessorUpgradeWb::Region b)
         {
-            return std::all_of(range.begin(), range.end(), [](uint8_t byte)
-                {
-                    return byte == erasedByte;
-                });
+            return a.start < b.end && b.start < a.end;
         }
 
-        uint32_t RoundUp(uint32_t value, uint32_t multiple)
+        bool IsInstall(UpgradeAction action)
         {
-            return (value + multiple - 1) / multiple * multiple;
+            return action == UpgradeAction::installFirmwareUpgradeServices || action == UpgradeAction::installWirelessStack;
         }
     }
 
-    WirelessCoprocessorUpgradeWb::WirelessCoprocessorUpgradeWb(hal::Flash& internalFlash, uint32_t journalSector, FirmwareUpgradeServices& firmwareUpgradeServices, const infra::Function<void(Outcome)>& onOutcome, const Config& config)
+    WirelessCoprocessorUpgradeWb::WirelessCoprocessorUpgradeWb(hal::Flash& internalFlash, uint32_t journalSector, CoprocessorImageStagingWb& staging, FirmwareUpgradeServices& firmwareUpgradeServices,
+        infra::MemoryRange<const Region> applicationRegions, const infra::Function<void(Outcome)>& onOutcome, const Config& config)
         : flash(internalFlash)
-        , journalSector(journalSector)
+        , journal(internalFlash, journalSector)
+        , staging(staging)
         , firmwareUpgradeServices(firmwareUpgradeServices)
+        , applicationRegions(applicationRegions)
         , onOutcome(onOutcome)
         , config(config)
     {
         really_assert(journalSector + 1 < flash.NumberOfSectors());
-        really_assert(flash.SizeOfSector(journalSector) % sizeof(records) == 0);
+
+        // The coprocessor never reporting ready while a plan runs means it hangs until a power cycle
+        readyTimer.Start(config.readyTimeout, [this]()
+            {
+                journal.Read([this]()
+                    {
+                        if (journal.Active())
+                            PowerCycleRequired();
+                    });
+            });
     }
 
     void WirelessCoprocessorUpgradeWb::Resume(RunningFirmware runningFirmware)
     {
-        this->runningFirmware = runningFirmware;
+        readyTimer.Cancel();
         pollTimer.Cancel();
+        commandTimer.Cancel();
 
-        ReadJournal([this]()
+        this->runningFirmware = runningFirmware;
+        information = firmwareUpgradeServices.ReadInformation();
+
+        staging.Scan([this]()
             {
-                if (lastRecord)
-                    image = lastRecord->image;
-
-                if (this->runningFirmware == RunningFirmware::wirelessStack)
-                    ContinueWithWirelessStack();
-                else
-                    ContinueWithFirmwareUpgradeServices();
+                journal.Read([this]()
+                    {
+                        Continue();
+                    });
             });
     }
 
-    void WirelessCoprocessorUpgradeWb::Prepare(Image image, uint32_t size, const infra::Function<void(bool fits)>& onDone)
+    const CoprocessorInformation& WirelessCoprocessorUpgradeWb::Information() const
     {
-        really_assert(size != 0);
+        return information;
+    }
 
-        auto secureFlashStart = ToFlashAddress(firmwareUpgradeServices.SecureFlashStartAddress());
-        auto span = RoundUp(size, flash.SizeOfSector(journalSector));
-        auto room = span + (image == Image::wirelessStack ? wirelessStackMigrationArea : 0);
-        auto lowest = flash.AddressOfSector(journalSector + 1);
-        onPrepared = onDone;
+    WirelessCoprocessorUpgradeWb::Overlaps WirelessCoprocessorUpgradeWb::CheckLayout() const
+    {
+        Overlaps overlaps;
+        Region journalRegion{ journal.Start(), journal.End() };
+        auto installArea = InstallArea();
 
-        if (secureFlashStart < lowest || secureFlashStart - lowest < room)
+        AddOverlaps(overlaps, Area::journal, journalRegion);
+        if (installArea)
+            AddOverlaps(overlaps, Area::installArea, *installArea);
+
+        if (&staging.Flash() == &flash)
+            for (uint8_t slot = 0; slot != staging.NumberOfSlots(); ++slot)
+            {
+                Region slotRegion{ staging.SlotStart(slot), staging.SlotEnd(slot) };
+                AddOverlaps(overlaps, Area::staging, slotRegion);
+
+                if (!overlaps.full() && (Intersect(slotRegion, journalRegion) || (installArea && Intersect(slotRegion, *installArea))))
+                    overlaps.push_back({ Area::staging, Overlap::otherArea });
+            }
+
+        return overlaps;
+    }
+
+    UpgradePlan WirelessCoprocessorUpgradeWb::MakePlan() const
+    {
+        if (!CheckLayout().empty())
+            return { PlanRefusal::layoutOverlap, {} };
+
+        return MakeCoprocessorUpgradePlan(information, staging.Staged(), Limits());
+    }
+
+    void WirelessCoprocessorUpgradeWb::Start(const UpgradePlan& plan)
+    {
+        really_assert(plan.refusal == PlanRefusal::none);
+
+        journal.Commit(plan, [this]()
+            {
+                Continue();
+            });
+    }
+
+    InstallLimits WirelessCoprocessorUpgradeWb::Limits() const
+    {
+        return { journal.End(), flash.TotalSize(), flash.SizeOfSector(flash.SectorOfAddress(journal.Start())) };
+    }
+
+    void WirelessCoprocessorUpgradeWb::AddOverlaps(Overlaps& overlaps, Area area, Region region) const
+    {
+        for (std::size_t i = 0; i != applicationRegions.size() && !overlaps.full(); ++i)
+            if (Intersect(region, applicationRegions[i]))
+                overlaps.push_back({ area, static_cast<uint8_t>(i) });
+    }
+
+    std::optional<WirelessCoprocessorUpgradeWb::Region> WirelessCoprocessorUpgradeWb::InstallArea() const
+    {
+        std::optional<uint32_t> lowest;
+
+        for (const auto& image : staging.Staged())
+            if (auto address = CoprocessorInstallAddress(image, information.secureFlashStart, information.firmwareUpgradeServices, Limits()))
+                lowest = std::min(lowest.value_or(*address), *address);
+
+        if (!lowest)
+            return std::nullopt;
+
+        return Region{ *lowest, std::min(information.secureFlashStart, flash.TotalSize()) };
+    }
+
+    void WirelessCoprocessorUpgradeWb::Continue()
+    {
+        if (!journal.Active())
         {
-            infra::EventDispatcher::Instance().Schedule([this]()
+            Report(Result::idle, 0, UpgradeAction::startWirelessStack);
+            return;
+        }
+
+        if (journal.CurrentStep() == journal.Plan().steps.size())
+        {
+            journal.Erase([this]()
                 {
-                    onPrepared(false);
+                    Report(Result::planDone, 0, UpgradeAction::startWirelessStack);
                 });
             return;
         }
 
-        this->image = image;
-        imageAddress = secureFlashStart - room;
-        imageSize = size;
-        written = 0;
-        writeAddress = imageAddress;
-        tailSize = 0;
-
-        EraseJournal([this]()
-            {
-                flash.EraseSectors(flash.SectorOfAddress(imageAddress), flash.SectorOfAddress(imageAddress + RoundUp(imageSize, flash.SizeOfSector(journalSector))), [this]()
-                    {
-                        onPrepared(true);
-                    });
-            });
+        ContinueStep();
     }
 
-    void WirelessCoprocessorUpgradeWb::Write(infra::ConstByteRange data, const infra::Function<void()>& onDone)
+    void WirelessCoprocessorUpgradeWb::ContinueStep()
     {
-        really_assert(written + data.size() <= imageSize);
-
-        written += data.size();
-        pending = data;
-        onWritten = onDone;
-
-        if (tailSize != 0)
+        switch (journal.LastMark())
         {
-            auto size = std::min(tail.size() - tailSize, pending.size());
-            std::copy_n(pending.begin(), size, tail.begin() + tailSize);
-            tailSize += size;
-            pending = infra::DiscardHead(pending, size);
-
-            if (tailSize == tail.size())
-            {
-                WriteTail([this]()
-                    {
-                        WriteAligned();
-                    });
-                return;
-            }
+            case CoprocessorUpgradeJournalWb::Mark::copied:
+            case CoprocessorUpgradeJournalWb::Mark::resetForFirstCommand:
+                Issue();
+                break;
+            case CoprocessorUpgradeJournalWb::Mark::servicesRequested:
+                if (runningFirmware == RunningFirmware::firmwareUpgradeServices)
+                    Issue();
+                else
+                    Retry();
+                break;
+            case CoprocessorUpgradeJournalWb::Mark::issued:
+                if (runningFirmware == RunningFirmware::firmwareUpgradeServices && CurrentStep().action != UpgradeAction::startWirelessStack)
+                    PollUntilDone();
+                else
+                    Confirm();
+                break;
+            case CoprocessorUpgradeJournalWb::Mark::failed:
+                Fail();
+                break;
+            default:
+                BeginStep();
+                break;
         }
-
-        WriteAligned();
     }
 
-    void WirelessCoprocessorUpgradeWb::Install()
+    void WirelessCoprocessorUpgradeWb::BeginStep()
     {
-        really_assert(imageSize != 0 && written == imageSize);
+        const auto& step = CurrentStep();
+        information = firmwareUpgradeServices.ReadInformation();
 
-        if (tailSize == 0)
+        if (Confirmed(step))
+            Confirm();
+        else if (IsInstall(step.action))
+            Install(step);
+        else
+            Issue();
+    }
+
+    void WirelessCoprocessorUpgradeWb::Install(const UpgradeStep& step)
+    {
+        auto staged = staging.Staged();
+        auto image = std::find_if(staged.begin(), staged.end(), [&step](const StagedCoprocessorImage& image)
+            {
+                return image.slot == step.slot && image.footer.version == step.target;
+            });
+
+        auto address = image != staged.end() ? CoprocessorInstallAddress(*image, information.secureFlashStart, information.firmwareUpgradeServices, Limits()) : std::nullopt;
+        Overlaps overlaps;
+        if (address)
+            AddOverlaps(overlaps, Area::installArea, Region{ *address, *address + image->size });
+
+        if (!address || !overlaps.empty())
         {
-            RequestInstall();
+            Fail();
             return;
         }
 
-        std::fill(tail.begin() + tailSize, tail.end(), erasedByte);
-        tailSize = tail.size();
-        WriteTail([this]()
+        journal.Append(CoprocessorUpgradeJournalWb::Mark::copying, *address, [this, installAddress = *address]()
             {
-                RequestInstall();
-            });
-    }
-
-    void WirelessCoprocessorUpgradeWb::DeleteWirelessStack()
-    {
-        image = Image::wirelessStack;
-        EraseJournal([this]()
-            {
-                AppendRecord(Step::deleteRequested, 0, [this]()
+                staging.CopyTo(CurrentStep().slot, flash, installAddress, [this](bool success)
                     {
-                        if (runningFirmware == RunningFirmware::firmwareUpgradeServices)
-                            IssueDelete();
+                        if (success)
+                            journal.Append(CoprocessorUpgradeJournalWb::Mark::copied, 0, [this]()
+                                {
+                                    Issue();
+                                });
                         else
-                            firmwareUpgradeServices.RequestFirmwareUpgradeServices();
+                            Retry();
                     });
             });
     }
 
-    void WirelessCoprocessorUpgradeWb::ReadJournal(const infra::Function<void()>& onDone)
+    void WirelessCoprocessorUpgradeWb::Issue()
     {
-        lastRecord = std::nullopt;
-        lastStepRepeated = false;
-        nextRecordAddress = JournalAddress();
-        onJournalRead = onDone;
-        ReadNextRecords();
-    }
+        const auto& step = CurrentStep();
 
-    void WirelessCoprocessorUpgradeWb::ReadNextRecords()
-    {
-        if (nextRecordAddress == JournalEnd())
-        {
-            onJournalRead();
-            return;
-        }
-
-        flash.ReadBuffer(infra::MakeByteRange(records), nextRecordAddress, [this]()
-            {
-                for (const auto& entry : records)
+        // A pending upgrade services upgrade makes the upgrade services refuse the delete
+        if (step.action == UpgradeAction::deleteWirelessStack && information.firmwareUpgradeServicesUpgradePending)
+            Fail();
+        else if (runningFirmware == RunningFirmware::firmwareUpgradeServices)
+            IssueCommand();
+        else if (step.action == UpgradeAction::startWirelessStack)
+            Confirm();
+        else
+            journal.Append(CoprocessorUpgradeJournalWb::Mark::servicesRequested, 0, [this]()
                 {
-                    if (Erased(infra::MakeByteRange(entry)))
-                    {
-                        onJournalRead();
-                        return;
-                    }
-
-                    if (entry.magic != recordMagic)
-                    {
-                        EraseJournal([this]()
-                            {
-                                onJournalRead();
-                            });
-                        return;
-                    }
-
-                    lastStepRepeated = lastRecord && lastRecord->step == entry.step;
-                    lastRecord = entry;
-                    nextRecordAddress += sizeof(Record);
-                }
-
-                ReadNextRecords();
-            });
+                    firmwareUpgradeServices.RequestFirmwareUpgradeServices();
+                });
     }
 
-    void WirelessCoprocessorUpgradeWb::EraseJournal(const infra::Function<void()>& onDone)
+    void WirelessCoprocessorUpgradeWb::IssueCommand()
     {
-        lastRecord = std::nullopt;
-        lastStepRepeated = false;
-        nextRecordAddress = JournalAddress();
-        flash.EraseSectors(journalSector, journalSector + 1, onDone);
-    }
-
-    void WirelessCoprocessorUpgradeWb::AppendRecord(Step step, uint32_t value, const infra::Function<void()>& onDone)
-    {
-        really_assert(nextRecordAddress < JournalEnd());
-
-        record = Record{ recordMagic, step, image, value };
-        lastRecord = record;
-        flash.WriteBuffer(infra::MakeByteRange(record), nextRecordAddress, onDone);
-        nextRecordAddress += sizeof(Record);
-    }
-
-    void WirelessCoprocessorUpgradeWb::ContinueWithWirelessStack()
-    {
-        if (!lastRecord)
+        // Where the upgrade services never ran before, they report an error until the device resets once
+        if (!journal.ResetForFirstCommandDone() && firmwareUpgradeServices.GetStatus().state == FirmwareUpgradeServices::State::error)
         {
-            Report(Result::idle, noError);
-            return;
-        }
-
-        switch (lastRecord->step)
-        {
-            case Step::deleteRequested:
-            case Step::installRequested:
-                firmwareUpgradeServices.RequestFirmwareUpgradeServices();
-                break;
-            case Step::deleteIssued:
-                EraseJournal([this]()
-                    {
-                        Report(Result::deleteFailed, unknownError);
-                    });
-                break;
-            case Step::upgradeIssued:
-                EraseJournal([this]()
-                    {
-                        Report(Result::installUnconfirmed, noError);
-                    });
-                break;
-            case Step::wirelessStackStartIssued:
-            case Step::wirelessStackStartRetried:
-            {
-                auto installResult = lastRecord->value;
-                EraseJournal([this, installResult]()
-                    {
-                        ReportWirelessStackStarted(installResult);
-                    });
-                break;
-            }
-            default:
-                EraseJournal([this]()
-                    {
-                        Report(Result::idle, noError);
-                    });
-                break;
-        }
-    }
-
-    void WirelessCoprocessorUpgradeWb::ContinueWithFirmwareUpgradeServices()
-    {
-        if (!lastRecord)
-        {
-            Report(Result::idle, noError);
-            return;
-        }
-
-        switch (lastRecord->step)
-        {
-            case Step::deleteRequested:
-            case Step::installRequested:
-                IssueRequested();
-                break;
-            case Step::deleteIssued:
-                PollUntilDone(&WirelessCoprocessorUpgradeWb::DeleteDone);
-                break;
-            case Step::upgradeIssued:
-                PollUntilDone(&WirelessCoprocessorUpgradeWb::UpgradeDone);
-                break;
-            case Step::wirelessStackStartIssued:
-                StartWirelessStack(Step::wirelessStackStartRetried, lastRecord->value);
-                break;
-            case Step::wirelessStackStartRetried:
-            {
-                auto installResult = lastRecord->value;
-                EraseJournal([this, installResult]()
-                    {
-                        ReportWirelessStackNotStarted(installResult);
-                    });
-                break;
-            }
-            default:
-                EraseJournal([this]()
-                    {
-                        Report(Result::idle, noError);
-                    });
-                break;
-        }
-    }
-
-    void WirelessCoprocessorUpgradeWb::IssueRequested()
-    {
-        if (firmwareUpgradeServices.GetStatus().state == FirmwareUpgradeServices::State::error && !lastStepRepeated)
-        {
-            AppendRecord(lastRecord->step, lastRecord->value, [this]()
+            journal.Append(CoprocessorUpgradeJournalWb::Mark::resetForFirstCommand, 0, [this]()
                 {
                     firmwareUpgradeServices.ResetDevice();
                 });
             return;
         }
 
-        if (lastRecord->step == Step::deleteRequested)
-            IssueDelete();
-        else
-            IssueUpgrade(lastRecord->value);
-    }
-
-    void WirelessCoprocessorUpgradeWb::RequestInstall()
-    {
-        AppendRecord(Step::installRequested, FLASH_BASE + imageAddress, [this]()
+        journal.Append(CoprocessorUpgradeJournalWb::Mark::issued, 0, [this]()
             {
-                if (runningFirmware == RunningFirmware::firmwareUpgradeServices)
-                    IssueUpgrade(FLASH_BASE + imageAddress);
-                else
-                    firmwareUpgradeServices.RequestFirmwareUpgradeServices();
+                SendCommand();
             });
     }
 
-    void WirelessCoprocessorUpgradeWb::IssueDelete()
+    void WirelessCoprocessorUpgradeWb::SendCommand()
     {
-        AppendRecord(Step::deleteIssued, 0, [this]()
-            {
-                if (firmwareUpgradeServices.DeleteWirelessStack())
-                    PollUntilDone(&WirelessCoprocessorUpgradeWb::DeleteDone);
-                else
-                    EraseJournal([this]()
-                        {
-                            Report(Result::deleteFailed, unknownError);
-                        });
-            });
-    }
-
-    void WirelessCoprocessorUpgradeWb::DeleteDone(FirmwareUpgradeServices::Status status)
-    {
-        if (status.state == FirmwareUpgradeServices::State::idle)
+        // The command status is not used: the upgrade services restart during a command and report false errors.
+        // Confirm() reads the result from the information table.
+        switch (CurrentStep().action)
         {
-            Report(Result::readyForImage, noError);
-            return;
+            case UpgradeAction::installFirmwareUpgradeServices:
+            case UpgradeAction::installWirelessStack:
+                firmwareUpgradeServices.Upgrade();
+                break;
+            case UpgradeAction::deleteWirelessStack:
+                firmwareUpgradeServices.DeleteWirelessStack();
+                break;
+            case UpgradeAction::startWirelessStack:
+                // No state polls after a start: a state request runs the upgrade services again
+                firmwareUpgradeServices.StartWirelessStack();
+                commandTimer.Start(config.commandTimeout, [this]()
+                    {
+                        Confirm();
+                    });
+                return;
         }
 
-        auto errorCode = status.errorCode;
-        EraseJournal([this, errorCode]()
-            {
-                Report(Result::deleteFailed, errorCode);
-            });
+        PollUntilDone();
     }
 
-    void WirelessCoprocessorUpgradeWb::IssueUpgrade(uint32_t address)
-    {
-        AppendRecord(Step::upgradeIssued, address, [this]()
-            {
-                if (firmwareUpgradeServices.Upgrade())
-                    PollUntilDone(&WirelessCoprocessorUpgradeWb::UpgradeDone);
-                else
-                    StartWirelessStack(Step::wirelessStackStartIssued, unknownError);
-            });
-    }
-
-    void WirelessCoprocessorUpgradeWb::UpgradeDone(FirmwareUpgradeServices::Status status)
-    {
-        if (status.state == FirmwareUpgradeServices::State::error)
-            StartWirelessStack(Step::wirelessStackStartIssued, status.errorCode);
-        else
-            StartWirelessStack(Step::wirelessStackStartIssued, busySeen ? noError : installUnconfirmed);
-    }
-
-    void WirelessCoprocessorUpgradeWb::StartWirelessStack(Step step, uint32_t installResult)
-    {
-        AppendRecord(step, installResult, [this, installResult]()
-            {
-                if (!firmwareUpgradeServices.StartWirelessStack())
-                    EraseJournal([this, installResult]()
-                        {
-                            ReportWirelessStackNotStarted(installResult);
-                        });
-            });
-    }
-
-    void WirelessCoprocessorUpgradeWb::ReportWirelessStackStarted(uint32_t installResult)
-    {
-        if (installResult == installUnconfirmed)
-            Report(Result::installUnconfirmed, noError);
-        else if (installResult == noError)
-            Report(Result::installed, noError);
-        else
-            Report(Result::installFailed, static_cast<uint8_t>(installResult));
-    }
-
-    void WirelessCoprocessorUpgradeWb::ReportWirelessStackNotStarted(uint32_t installResult)
-    {
-        if (installResult == installUnconfirmed)
-            Report(Result::installUnconfirmed, noError);
-        else if (installResult == noError && image == Image::firmwareUpgradeServices)
-            Report(Result::installed, noError);
-        else
-            Report(Result::installFailed, installResult != noError ? static_cast<uint8_t>(installResult) : unknownError);
-    }
-
-    void WirelessCoprocessorUpgradeWb::PollUntilDone(void (WirelessCoprocessorUpgradeWb::*onDone)(FirmwareUpgradeServices::Status))
+    void WirelessCoprocessorUpgradeWb::PollUntilDone()
     {
         busySeen = false;
         idlePolls = 0;
-        onFirmwareUpgradeServicesDone = onDone;
+        commandTimer.Start(config.commandTimeout, [this]()
+            {
+                pollTimer.Cancel();
+                PowerCycleRequired();
+            });
         pollTimer.Start(config.statusPollInterval, [this]()
             {
                 Poll();
@@ -426,72 +307,94 @@ namespace hal
     {
         auto status = firmwareUpgradeServices.GetStatus();
 
-        if (status.state == FirmwareUpgradeServices::State::idle && !busySeen && ++idlePolls < config.idlePollsBeforeDone)
-            return;
-
         if (status.state != FirmwareUpgradeServices::State::idle && status.state != FirmwareUpgradeServices::State::error)
         {
             busySeen = true;
             return;
         }
 
+        if (status.state == FirmwareUpgradeServices::State::idle && !busySeen && ++idlePolls < config.idlePollsBeforeDone)
+            return;
+
         pollTimer.Cancel();
-        (this->*onFirmwareUpgradeServicesDone)(status);
+        commandTimer.Cancel();
+        Confirm();
     }
 
-    void WirelessCoprocessorUpgradeWb::Report(Result result, uint8_t errorCode)
+    void WirelessCoprocessorUpgradeWb::Confirm()
     {
-        if (onOutcome)
-            onOutcome(Outcome{ result, errorCode });
-    }
+        information = firmwareUpgradeServices.ReadInformation();
 
-    void WirelessCoprocessorUpgradeWb::WriteTail(const infra::Function<void()>& onDone)
-    {
-        flash.WriteBuffer(infra::MakeByteRange(tail), writeAddress, onDone);
-        writeAddress += tail.size();
-        tailSize = 0;
-    }
-
-    void WirelessCoprocessorUpgradeWb::WriteAligned()
-    {
-        auto alignedSize = pending.size() - pending.size() % tail.size();
-        auto aligned = infra::Head(pending, alignedSize);
-        auto rest = infra::DiscardHead(pending, alignedSize);
-
-        if (!rest.empty())
+        if (!Confirmed(CurrentStep()))
         {
-            std::copy(rest.begin(), rest.end(), tail.begin());
-            tailSize = rest.size();
-        }
-
-        if (aligned.empty())
-        {
-            infra::EventDispatcher::Instance().Schedule([this]()
-                {
-                    onWritten();
-                });
+            Retry();
             return;
         }
 
-        flash.WriteBuffer(aligned, writeAddress, [this]()
+        auto index = journal.CurrentStep();
+        auto action = CurrentStep().action;
+        journal.Append(CoprocessorUpgradeJournalWb::Mark::done, 0, [this, index, action]()
             {
-                onWritten();
+                Report(Result::stepDone, index, action);
+                Continue();
             });
-        writeAddress += alignedSize;
     }
 
-    uint32_t WirelessCoprocessorUpgradeWb::JournalAddress() const
+    bool WirelessCoprocessorUpgradeWb::Confirmed(const UpgradeStep& step) const
     {
-        return flash.AddressOfSector(journalSector);
+        switch (step.action)
+        {
+            case UpgradeAction::installFirmwareUpgradeServices:
+                return step.target <= information.firmwareUpgradeServices && !information.firmwareUpgradeServicesUpgradePending;
+            case UpgradeAction::deleteWirelessStack:
+                return !information.wirelessStack;
+            case UpgradeAction::installWirelessStack:
+                return information.wirelessStack == step.target;
+            case UpgradeAction::startWirelessStack:
+                return runningFirmware == RunningFirmware::wirelessStack && information.wirelessStack == step.target;
+        }
+
+        return false;
     }
 
-    uint32_t WirelessCoprocessorUpgradeWb::JournalEnd() const
+    void WirelessCoprocessorUpgradeWb::Retry()
     {
-        return JournalAddress() + flash.SizeOfSector(journalSector);
+        if (journal.Retries() >= config.maxRetries)
+        {
+            Fail();
+            return;
+        }
+
+        journal.Append(CoprocessorUpgradeJournalWb::Mark::retry, journal.Retries() + 1u, [this]()
+            {
+                BeginStep();
+            });
     }
 
-    uint32_t WirelessCoprocessorUpgradeWb::ToFlashAddress(uint32_t address) const
+    void WirelessCoprocessorUpgradeWb::Fail()
     {
-        return address - FLASH_BASE;
+        auto index = journal.CurrentStep();
+        auto action = CurrentStep().action;
+
+        journal.Erase([this, index, action]()
+            {
+                Report(Result::stepFailed, index, action);
+            });
+    }
+
+    void WirelessCoprocessorUpgradeWb::PowerCycleRequired()
+    {
+        Report(Result::powerCycleRequired, journal.CurrentStep(), journal.Active() && journal.CurrentStep() < journal.Plan().steps.size() ? CurrentStep().action : UpgradeAction::startWirelessStack);
+    }
+
+    const UpgradeStep& WirelessCoprocessorUpgradeWb::CurrentStep() const
+    {
+        return journal.Plan().steps[journal.CurrentStep()];
+    }
+
+    void WirelessCoprocessorUpgradeWb::Report(Result result, uint8_t step, UpgradeAction action)
+    {
+        if (onOutcome)
+            onOutcome(Outcome{ result, step, action, information });
     }
 }

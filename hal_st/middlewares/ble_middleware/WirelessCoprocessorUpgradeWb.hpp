@@ -1,48 +1,63 @@
 #pragma once
 
 #include "hal/interfaces/Flash.hpp"
+#include "hal_st/middlewares/ble_middleware/CoprocessorImageStagingWb.hpp"
+#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradeJournalWb.hpp"
+#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradePlanWb.hpp"
 #include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
 #include "infra/timer/Timer.hpp"
-#include "infra/util/AutoResetFunction.hpp"
-#include "infra/util/ByteRange.hpp"
+#include "infra/util/BoundedVector.hpp"
 #include "infra/util/Function.hpp"
-#include <array>
+#include "infra/util/MemoryRange.hpp"
 #include <chrono>
 #include <cstdint>
-#include <optional>
 
 namespace hal
 {
     class WirelessCoprocessorUpgradeWb
     {
     public:
-        enum class Image : uint8_t
-        {
-            wirelessStack,
-            firmwareUpgradeServices
-        };
-
-        enum class RunningFirmware : uint8_t
-        {
-            wirelessStack,
-            firmwareUpgradeServices
-        };
-
         enum class Result : uint8_t
         {
             idle,
-            readyForImage,
-            installed,
-            installFailed,
-            installUnconfirmed,
-            deleteFailed
+            stepDone,
+            planDone,
+            stepFailed,
+            powerCycleRequired
         };
 
         struct Outcome
         {
-            Result result;
-            uint8_t errorCode;
+            Result result = Result::idle;
+            uint8_t step = 0;
+            UpgradeAction action = UpgradeAction::startWirelessStack;
+            CoprocessorInformation information;
         };
+
+        // Offsets in the internal flash, end excluded
+        struct Region
+        {
+            uint32_t start = 0;
+            uint32_t end = 0;
+        };
+
+        enum class Area : uint8_t
+        {
+            journal,
+            installArea,
+            staging
+        };
+
+        struct Overlap
+        {
+            static constexpr uint8_t otherArea = 0xff;
+
+            Area area = Area::journal;
+            // Index in the application regions, or otherArea when the area overlaps another upgrade area
+            uint8_t region = otherArea;
+        };
+
+        using Overlaps = infra::BoundedVector<Overlap>::WithMaxSize<8>;
 
         struct Config
         {
@@ -51,92 +66,59 @@ namespace hal
 
             infra::Duration statusPollInterval = std::chrono::milliseconds(100);
             uint8_t idlePollsBeforeDone = 10;
+            infra::Duration commandTimeout = std::chrono::seconds(60);
+            infra::Duration readyTimeout = std::chrono::seconds(10);
+            uint8_t maxRetries = 2;
         };
 
-        WirelessCoprocessorUpgradeWb(hal::Flash& internalFlash, uint32_t journalSector, FirmwareUpgradeServices& firmwareUpgradeServices, const infra::Function<void(Outcome)>& onOutcome, const Config& config = Config());
+        WirelessCoprocessorUpgradeWb(hal::Flash& internalFlash, uint32_t journalSector, CoprocessorImageStagingWb& staging, FirmwareUpgradeServices& firmwareUpgradeServices,
+            infra::MemoryRange<const Region> applicationRegions, const infra::Function<void(Outcome)>& onOutcome, const Config& config = Config());
 
         void Resume(RunningFirmware runningFirmware);
-        void Prepare(Image image, uint32_t size, const infra::Function<void(bool fits)>& onDone);
-        void Write(infra::ConstByteRange data, const infra::Function<void()>& onDone);
-        void Install();
-        void DeleteWirelessStack();
+
+        const CoprocessorInformation& Information() const;
+        Overlaps CheckLayout() const;
+        UpgradePlan MakePlan() const;
+        void Start(const UpgradePlan& plan);
 
     private:
-        enum class Step : uint8_t
-        {
-            deleteRequested = 1,
-            deleteIssued,
-            installRequested,
-            upgradeIssued,
-            wirelessStackStartIssued,
-            wirelessStackStartRetried
-        };
+        InstallLimits Limits() const;
+        void AddOverlaps(Overlaps& overlaps, Area area, Region region) const;
+        std::optional<Region> InstallArea() const;
 
-        struct Record
-        {
-            uint16_t magic;
-            Step step;
-            Image image;
-            uint32_t value;
-        };
-
-        static_assert(sizeof(Record) == sizeof(uint64_t));
-
-        void ReadJournal(const infra::Function<void()>& onDone);
-        void ReadNextRecords();
-        void EraseJournal(const infra::Function<void()>& onDone);
-        void AppendRecord(Step step, uint32_t value, const infra::Function<void()>& onDone);
-
-        void ContinueWithWirelessStack();
-        void ContinueWithFirmwareUpgradeServices();
-        void IssueRequested();
-        void RequestInstall();
-        void IssueDelete();
-        void DeleteDone(FirmwareUpgradeServices::Status status);
-        void IssueUpgrade(uint32_t address);
-        void UpgradeDone(FirmwareUpgradeServices::Status status);
-        void StartWirelessStack(Step step, uint32_t installResult);
-        void ReportWirelessStackStarted(uint32_t installResult);
-        void ReportWirelessStackNotStarted(uint32_t installResult);
-        void PollUntilDone(void (WirelessCoprocessorUpgradeWb::*onDone)(FirmwareUpgradeServices::Status));
+        void Continue();
+        void ContinueStep();
+        void BeginStep();
+        void Install(const UpgradeStep& step);
+        void Issue();
+        void IssueCommand();
+        void SendCommand();
+        void PollUntilDone();
         void Poll();
-        void Report(Result result, uint8_t errorCode);
+        void Confirm();
+        bool Confirmed(const UpgradeStep& step) const;
+        void Retry();
+        void Fail();
+        void PowerCycleRequired();
 
-        void WriteTail(const infra::Function<void()>& onDone);
-        void WriteAligned();
-
-        uint32_t JournalAddress() const;
-        uint32_t JournalEnd() const;
-        uint32_t ToFlashAddress(uint32_t address) const;
+        const UpgradeStep& CurrentStep() const;
+        void Report(Result result, uint8_t step, UpgradeAction action);
 
     private:
         hal::Flash& flash;
-        uint32_t journalSector;
+        CoprocessorUpgradeJournalWb journal;
+        CoprocessorImageStagingWb& staging;
         FirmwareUpgradeServices& firmwareUpgradeServices;
+        infra::MemoryRange<const Region> applicationRegions;
         infra::Function<void(Outcome)> onOutcome;
         Config config;
 
         RunningFirmware runningFirmware = RunningFirmware::wirelessStack;
-        Image image = Image::wirelessStack;
-        std::optional<Record> lastRecord;
-        bool lastStepRepeated = false;
-        uint32_t nextRecordAddress = 0;
-        Record record{};
-        std::array<Record, 8> records{};
-        infra::AutoResetFunction<void()> onJournalRead;
+        CoprocessorInformation information;
 
-        uint32_t imageAddress = 0;
-        uint32_t imageSize = 0;
-        uint32_t written = 0;
-        uint32_t writeAddress = 0;
-        std::array<uint8_t, sizeof(uint64_t)> tail{};
-        std::size_t tailSize = 0;
-        infra::ConstByteRange pending;
-        infra::AutoResetFunction<void()> onWritten;
-        infra::AutoResetFunction<void(bool)> onPrepared;
-
+        infra::TimerSingleShot readyTimer;
         infra::TimerRepeating pollTimer;
-        void (WirelessCoprocessorUpgradeWb::*onFirmwareUpgradeServicesDone)(FirmwareUpgradeServices::Status) = nullptr;
+        infra::TimerSingleShot commandTimer;
         bool busySeen = false;
         uint8_t idlePolls = 0;
     };

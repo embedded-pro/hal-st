@@ -1,71 +1,123 @@
 # STM32WB55 Wireless Coprocessor Upgrade
 
-STM32CubeProgrammer upgrades the firmware of CPU2, the wireless stack or the firmware upgrade services (FUS) themselves, through its firmware upgrade services panel: write the image to flash, start FUS, upgrade, delete the wireless stack, start the wireless stack. `hal::WirelessCoprocessorUpgradeWb` does the same from the application on CPU1, so that a product can upgrade its wireless coprocessor with an image it received itself, for instance over BLE.
+STM32CubeProgrammer upgrades the firmware of CPU2, the wireless stack and the firmware upgrade services (FUS),
+through its firmware upgrade services panel. `hal::WirelessCoprocessorUpgradeWb` does the same from the application on CPU1.
+A product in the field upgrades FUS and the wireless stack with images that it received over its own transport.
 
-The procedure follows AN5185, ST firmware upgrade services for STM32WB Series [1].
+The procedure follows AN5185, ST firmware upgrade services for STM32WB Series [1]. The design is in
+[wireless_coprocessor_upgrade.md](../../../doc/design/wireless_coprocessor_upgrade.md); this document tells how to use it on the STM32WB55.
 
 ## Components
 
-| Component                                | Role                                                                                                                                    |
-|------------------------------------------|-----------------------------------------------------------------------------------------------------------------------------------------|
-| `hal::FirmwareUpgradeServicesWb`         | The FUS commands over SHCI: start FUS, read its state, upgrade, delete the wireless stack, start the wireless stack; and reads the SFSA |
-| `hal::WirelessCoprocessorUpgradeWb`      | Places and writes the image, and runs the procedure across the resets it causes                                                         |
-| `hal::SystemTransportLayerWb`            | `OnFirmwareUpgradeServicesRunning()` reports that CPU2 came up running FUS instead of the wireless stack                                |
-| `hal::FlashCoordinatedWithWirelessStack` | `FirmwareUpgradeServicesReady()` releases flash operations while FUS runs                                                               |
+| Component                                | Role                                                                                                  |
+|------------------------------------------|-------------------------------------------------------------------------------------------------------|
+| `hal::FirmwareUpgradeServicesWb`         | FUS commands over SHCI, and the device information table: versions, stack type, SFSA, `LastFusActiveState` |
+| `hal::CoprocessorImageStagingWb`         | Stages images in a flash that the application supplies, checks them, and copies them below the SFSA  |
+| `hal::WirelessCoprocessorUpgradeWb`      | Makes the upgrade plan, runs it across resets from a journal, and confirms each step                  |
+| `hal::SystemTransportLayerWb`            | `OnFirmwareUpgradeServicesRunning()` reports that CPU2 came up running FUS instead of the wireless stack |
+| `hal::FlashCoordinatedWithWirelessStack` | `FirmwareUpgradeServicesReady()` releases flash operations while FUS runs                             |
 
-`FirmwareUpgradeServicesWb` implements the `hal::FirmwareUpgradeServices` interface, which `WirelessCoprocessorUpgradeWb` depends on.
+The logic builds for the host as `hal_st.wireless_coprocessor_upgrade`, with unit tests in `test/`. Only
+`FirmwareUpgradeServicesWb.cpp` is target code.
 
-## Resets
+## Version matrix
 
-CPU2 resets the whole device twice in the procedure: when the wireless stack hands over to FUS, and when FUS starts the wireless stack again. FUS itself may reset the device while it installs. `WirelessCoprocessorUpgradeWb` therefore keeps a journal in one sector of internal flash and continues from it: call `Resume()` once after each reset, when CPU2 reports which firmware runs. Internal flash programs each doubleword once between erases, so every step of the procedure appends a doubleword to the journal and nothing is overwritten.
+| Running FUS   | Can install                                  | Stack formats it installs                      |
+|---------------|----------------------------------------------|------------------------------------------------|
+| < 1.2.0       | FUS 1.2.0 only                               | legacy (magic `0x23372991`)                    |
+| 1.2.0         | FUS 2.x                                      | legacy                                         |
+| 2.x           | newer FUS 2.x                                | legacy, and pairing data migration (`0xB10C8B99`) |
+
+FUS 1.2.0 carries the version `0xFFFFFFFF` in its footer, so that every earlier FUS installs it.
+STM32CubeWB v1.24.0 ships FUS 2.2.0 and stacks in the pairing data migration format: from FUS 1.1.x, install FUS 1.2.0 first.
+
+On the bench (NUCLEO-WB55RG), FUS 1.1.1 asked to install FUS 2.2.0 directly stayed in "FUS upgrade ongoing"
+(`LastFusActiveState` 0x20). It answered no command until a power cycle, and then refused `FW_DELETE`.
+The plan refuses this upgrade (`intermediateMissing`).
 
 ## Image placement
 
-FUS does not take the image address as a parameter (ST's own applications pass none, as FUS does not support it); it looks for the image itself, directly below the secure flash start address (SFSA, the start of CPU2's flash). The image therefore goes exactly where STM32CubeProgrammer puts it, at the address it computes from the SFSA:
+FUS takes no image address. It looks for the image directly below the secure flash start address (SFSA, the start of CPU2's flash).
+The image goes where AN5185 section 2.1 and STM32CubeProgrammer put it:
 
 - FUS image: `SFSA - size`, rounded down to a page
-- Wireless stack image: `SFSA - size - 0x4000`, rounded down to a page; wireless stacks in the format ST marks "FUS_v2 only" use the extra 16 KiB to migrate their NVM data
+- Stack, pairing data migration format: `SFSA - size - NVM section`, rounded down to a page; the NVM section size is in the image footer
+- Stack, legacy format: `SFSA - size` under FUS 2.x, and one page lower under FUS 1.x
 
-With a wireless stack installed, the SFSA is the start of that stack, so the image must fit between the journal sector and the current stack. `Prepare()` reports whether it fits. When it does not, `DeleteWirelessStack()` removes the stack first: the SFSA then moves up to the start of FUS, but BLE is unavailable until the new stack runs, so the image has to arrive over another transport.
-
-The pages from the journal sector up to the SFSA must not hold the application or its data.
+With a stack installed, the SFSA is the start of that stack. The image must fit between the journal sector and the stack.
+When the new stack does not fit, the plan deletes the old stack first. The SFSA then moves up to the start of FUS, and BLE stops
+until the new stack runs. For that reason every image is staged before the plan starts.
 
 ## Use
 
 ```cpp
+// Flash regions of the application and its data, as offsets in the internal flash
+static const std::array<hal::WirelessCoprocessorUpgradeWb::Region, 1> applicationRegions{ { { 0, 0x40000 } } };
+// Slots in the staging flash: first sector and number of sectors. The staging flash may be internal or external.
+static const std::array<hal::CoprocessorImageStagingWb::Slot, 3> slots{ { { 0, 16 }, { 16, 16 }, { 32, 48 } } };
+
 static hal::FlashCoordinatedWithWirelessStack flash{ internalFlash, watchdog };
 static hal::FirmwareUpgradeServicesWb firmwareUpgradeServices;
-static hal::WirelessCoprocessorUpgradeWb upgrade{ flash, journalSector, firmwareUpgradeServices, [](hal::WirelessCoprocessorUpgradeWb::Outcome outcome)
+static hal::CoprocessorImageStagingWb staging{ stagingFlash, infra::MakeRange(slots) };
+static hal::WirelessCoprocessorUpgradeWb upgrade{ flash, journalSector, staging, firmwareUpgradeServices, infra::MakeRange(applicationRegions),
+    [](hal::WirelessCoprocessorUpgradeWb::Outcome outcome)
     {
-        // idle, readyForImage, installed, installFailed, installUnconfirmed or deleteFailed
+        // idle, stepDone, planDone, stepFailed or powerCycleRequired
     } };
 
 // Wireless stack ready, from the onInitialized callback of SystemTransportLayerWb
-upgrade.Resume(hal::WirelessCoprocessorUpgradeWb::RunningFirmware::wirelessStack);
+upgrade.Resume(hal::RunningFirmware::wirelessStack);
 
 // FUS ready
 systemTransportLayer.OnFirmwareUpgradeServicesRunning([]()
     {
         flash.FirmwareUpgradeServicesReady();
-        upgrade.Resume(hal::WirelessCoprocessorUpgradeWb::RunningFirmware::firmwareUpgradeServices);
+        upgrade.Resume(hal::RunningFirmware::firmwareUpgradeServices);
     });
 ```
 
 `internalFlash` spans the internal flash from `FLASH_BASE`, with the page size as sector size, as `hal::FlashHomogeneousInternalStm` does.
+Construct the upgrade object at start-up, before CPU2 reports ready: it starts the ready timeout.
 
 To upgrade:
 
-1. `Prepare(image, size, onDone)` erases the journal and the pages for the image; `onDone(false)` when it does not fit.
-2. `Write(data, onDone)` for each chunk, in order, until `size` bytes are written. Chunks may have any size; the data must stay valid until `onDone`.
-3. `Install()` starts FUS and has it install the image. The device resets; after the procedure the outcome is reported from `Resume()`.
+1. Check the layout once: `upgrade.CheckLayout()` lists each overlap of the journal, the install area or an internal staging slot
+   with an application region or with another upgrade area.
+2. Read the versions: `upgrade.Information()` gives the FUS version, the stack version and type, the SFSA and,
+   while FUS runs, `LastFusActiveState`.
+3. Stage each image: `staging.Begin(slot, size, onReady)`, then `staging.Write(chunk, onDone)` for each chunk in order,
+   then `staging.End(integrity, onChecked)`. The data must stay valid until `onDone`. `integrity` is the application's
+   `hal::CoprocessorImageIntegrity`, for instance a SHA-256 against the digest received with the image.
+   `End` reads the image back, runs the integrity check and parses the footer; only an image that passes is staged.
+4. `upgrade.MakePlan()` returns the steps, or a refusal: `nothingToDo`, `intermediateMissing`, `stackNeedsNewerServices`,
+   `pendingUpgradeWithoutImage`, `doesNotFit` or `layoutOverlap`.
+5. `upgrade.Start(plan)`. The device resets several times. After each reset, the plan continues from `Resume()`.
+   Each step reports `stepDone`; the end reports `planDone`.
 
-When `Prepare()` reports that the image does not fit, `DeleteWirelessStack()` starts FUS and deletes the stack; `Resume()` then reports `readyForImage`, and steps 1 to 3 follow while FUS runs.
+## Recovery
 
-The outcome carries FUS's error code (`SHCI_FUS_GetState_ErrorCode_t`) for `installFailed` and `deleteFailed`, or `0xff` when FUS did not report one. `installUnconfirmed` means the procedure cannot tell whether the install succeeded: the wireless stack was running again before FUS reported how the install ended, or FUS was never seen working on it, for instance after a power loss just as the upgrade was requested. Compare `SystemTransportLayerWb::GetVersion()` with the image.
+- **Result check.** FUS restarts during a command and its status is not reliable: on the bench each FUS upgrade reported
+  `FUS_STATE_ERR_UNKNOWN` and still succeeded. The component confirms each step from the device information table only.
+  A step that the table already shows as done is not repeated after a reset.
+- **Retries.** A step that the table does not confirm is retried `Config::maxRetries` times; an install copies the image again.
+  Then the outcome is `stepFailed` for that step, and the journal is erased.
+- **Pending FUS upgrade.** With `LastFusActiveState` in 0x20 to 0x2F, FUS refuses `FW_DELETE`. The plan installs a newer FUS
+  first, and refuses the plan without one. The component never sends a delete while the table shows the pending upgrade.
+- **Power cycle.** A command busy for longer than `Config::commandTimeout`, or no ready event within `Config::readyTimeout`
+  after a reset while a plan runs, gives `powerCycleRequired`. Software cannot recover this state. The journal stays;
+  after the power cycle, `Resume()` continues the plan.
+- **FUS that never ran.** It reports an error state until the device resets once. As ST's BLE_Ota application does,
+  the component resets the device once before the first command.
+- **FUS left running.** When FUS runs and a stack is installed, `MakePlan()` returns a plan that starts the stack.
 
-After a command, FUS reporting idle counts as done once FUS was seen busy, or after it stays idle for `Config::idlePollsBeforeDone` polls, also when the procedure resumes after a reset. When a reset interrupts the start of the wireless stack, the start is retried once. On a device where FUS never ran before, FUS reports an error state until the device resets once, so, as ST's BLE_Ota application does, the device is reset once before the first command is issued.
+## Limits
 
-FUS images must be installed in order: FUS v1.2.0 before FUS v2.x, and a wireless stack in the "FUS_v2 only" format only over FUS v2.x. Check the running FUS with `SystemTransportLayerWb::GetVersion()` first. FUS verifies the image signature itself; ST's images are encrypted and signed, and are installed as delivered.
+- An SHCI command blocks the event loop until CPU2 answers it. A CPU2 that never answers blocks until the watchdog resets the device.
+- FUS verifies the image signature itself. ST's images are encrypted and signed, and are installed as delivered.
+- The image footer gives no stack type. The plan compares stack versions only.
+- After a delete, the install address depends on the new SFSA. The component checks it again before the copy.
+- STM32CubeProgrammer FUS commands write their operator to CPU1 sectors 0 and 1, so the application must be flashed again after them.
+  This component writes only the journal sector, the install area and the staging slots.
 
 ## References
 

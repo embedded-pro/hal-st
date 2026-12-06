@@ -166,4 +166,6 @@ pytest validation/host/tests/unit
 
 - No unit tests: drivers are validated on hardware (`validation/`, boards, logic analyser). Workflow step 4 and
   *Testing* do not apply to drivers. `services/st_util/test/` is a legacy exception; do not extend it.
+- `hal_st/middlewares/ble_middleware/test/` tests the host-buildable logic of `hal_st.wireless_coprocessor_upgrade`.
+  Code that builds for the host without the HAL may have unit tests there.
 - Vendor code (`st/`, `hal_st/middlewares/`) and `generated/` keep their own style.

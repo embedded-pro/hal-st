@@ -1,8 +1,8 @@
 ---
 title: "Wireless coprocessor upgrade"
 type: design
-status: draft
-version: 0.1.0
+status: approved
+version: 0.2.0
 date: 2026-12-06
 ---
 
@@ -74,99 +74,128 @@ The application owns the transport. The component never receives images itself.
 
 At the end of staging, the component reads the staged image back and checks:
 
-1. The size is above the footer size and below the staging slot size.
-2. The footer has a known magic. It gives the type (upgrade services or radio stack) and the version.
-3. The application integrity check passes over the full image.
+1. The application integrity check passes over the full image.
+2. The size is a multiple of four bytes and holds at least one footer.
+3. The footers chain from the end of the image: zero, one or two signature footers, then the image footer.
+   Each signature footer gives the size of its signature. The image footer gives the type, the version and,
+   for the stack format with pairing data migration, the size of the NVM section.
+4. The image footer has a known magic: upgrade services, legacy stack or stack with pairing data migration.
 
+Upgrade services 1.2.0 carry the version 0xFFFFFFFF in their footer, so that each earlier version installs them.
+The component reads this value as 1.2.0.
+
+Only then does the component write the slot descriptor. A slot without a valid descriptor holds no image.
 The coprocessor verifies the vendor signature itself. The component does not decode, change or bypass the signature.
 
 ### Plan
 
-Inputs: the version report and the descriptors of the staged images that passed the check. The rules, in order:
+Inputs: the version report and the staged images. The rules, in order:
 
-1. Upgrade services image not newer than the running version: skip it.
-2. Running upgrade services below 1.2.0 and a 2.x target: a 1.2.0 image must be staged. If not, refuse (`intermediateMissing`).
-3. Radio stack image that needs upgrade services 2.x, and the final upgrade services version is below 2.0: refuse (`stackNeedsNewerServices`).
-4. Radio stack image with the running stack version and type: skip it.
-5. The stack image does not fit between the journal and the running stack: add a delete step before the install.
-6. Pending upgrade services upgrade (last state 0x20) and the information table shows the old version: the first step repeats that upgrade.
+1. Take the newest staged upgrade services image. If it is not newer than the running version, add no upgrade services step.
+2. Running upgrade services below 1.2.0 and a 2.x target: add a 1.2.0 step first. No 1.2.0 image staged: refuse (`intermediateMissing`).
+3. Pending upgrade services upgrade and no newer upgrade services image: refuse (`pendingUpgradeWithoutImage`).
+   With an image, rules 1 and 2 repeat the upgrade before any delete.
+4. Take the newest staged stack image. Same version as the running stack: add no stack steps.
+5. Stack image with pairing data migration and a final upgrade services version below 2.0: refuse (`stackNeedsNewerServices`).
+6. A stack is installed and the stack image does not fit below it: add a delete step before the install.
+7. After an install, add a start step. With no install, add a start step when other steps exist or the upgrade services run.
+8. An install area below the lowest allowed address: refuse (`doesNotFit`). An area that overlaps: refuse (`layoutOverlap`).
+9. No step: refuse (`nothingToDo`).
 
 Step order: upgrade services steps, oldest version first; then delete stack; then install stack; then start stack.
 
-Example: running 1.1.1 with stack 1.17.0, staged 1.2.0, 2.2.0 and stack 1.24.0 gives
+Example: running 1.1.1 with stack 1.17.0, staged 1.2.0, 2.2.0 and stack 1.24.0, with no room below the old stack, gives
 `install 1.2.0 → install 2.2.0 → delete stack → install stack 1.24.0 → start stack`.
+
+The install address follows AN5185 section 2.1: the end of the image is directly below the secure flash start.
+Below the image, the stack reserves its NVM section (pairing data migration format) or, under upgrade services 1.x, one sector.
 
 ### Step
 
-Each step follows the same states. The journal gets one record per transition.
+Before each step the component reads the information table. A step that the table already shows as done is not repeated.
 
 ```mermaid
 stateDiagram-v2
     [*] --> copying : install step
-    [*] --> issued : delete or start step
+    [*] --> requested : delete or start step
     copying --> copied : image copied and read back equal
-    copied --> issued : command sent
-    issued --> polling : command accepted or status unreliable
-    polling --> confirming : idle after busy, or idle polls reached
+    copied --> requested : radio stack runs
+    copied --> issued : upgrade services run
+    requested --> issued : upgrade services run after the reset
+    issued --> confirming : idle after busy, idle polls reached, or reset
     confirming --> done : information table shows the expected result
     confirming --> retry : table shows the old state
-    retry --> copying : retries left
+    retry --> copying : retries left, install step
+    retry --> requested : retries left, other step
     retry --> failed : no retries left
     done --> [*]
     failed --> [*]
 ```
 
-- *copying*: erase the install area below the secure flash start and copy the staged image to it.
-  The address rules follow the vendor programmer (see the usage document).
-- *issued*: the command status is recorded but not trusted. The upgrade services restart during an upgrade and report a false error.
+- *copying*: erase the install area and copy the staged image to it. The staged image is checked against its descriptor
+  checksum before and after the copy.
+- *requested*: the radio stack runs. The component asks the coprocessor to start the upgrade services. The device resets.
+- *issued*: the command status is not used. The upgrade services restart during a command and report false errors.
+  Where the upgrade services never ran before, they report an error until one device reset. The component resets once first.
 - *confirming*: the expected result per step:
 
-| Step                    | Confirmed when the information table shows               |
-|-------------------------|----------------------------------------------------------|
-| Install upgrade services | the target upgrade services version                     |
-| Delete stack            | no stack, and the secure flash start moved up            |
-| Install stack           | the target stack version and type                        |
-| Start stack             | the coprocessor runs the stack with the target version  |
+| Step                     | Confirmed when the information table shows                           |
+|--------------------------|----------------------------------------------------------------------|
+| Install upgrade services | the target version or newer, and no pending upgrade services upgrade |
+| Delete stack             | no stack                                                             |
+| Install stack            | the target stack version                                             |
+| Start stack              | the radio stack runs with the target version                         |
 
 ### Journal and recovery
 
-The journal is one internal flash sector with append-only records. A record holds the step index, the state and a value.
-The plan header record holds the staged image descriptors that the plan uses. On *Resume*, the component reads the last record:
+The journal is one internal flash sector with append-only records of one doubleword. The plan records come first,
+then one commit record. A plan without its commit record is not active. Then each transition of the current step
+appends one record. On *Resume*, the component reads the last record of the current step:
 
-| Last record          | Action                                                                                               |
-|----------------------|------------------------------------------------------------------------------------------------------|
-| none                 | Report idle.                                                                                         |
-| copying              | Copy again from the staging flash. The staged image is checked again first.                         |
-| copied, issued, polling | Go to *confirming*. If the table shows the old state, retry the step.                            |
-| done                 | Start the next step.                                                                                 |
-| plan end             | Erase the journal and report the plan outcome.                                                       |
+| Last record                   | Action                                                                     |
+|-------------------------------|----------------------------------------------------------------------------|
+| no active plan                | Report idle.                                                               |
+| none, copying, retry          | Start the step again.                                                      |
+| copied                        | Request the upgrade services or send the command.                          |
+| requested                     | Upgrade services run: send the command. Radio stack runs: retry the step.  |
+| issued                        | Upgrade services run: poll, then confirm. Radio stack runs: confirm.       |
+| all steps done                | Erase the journal and report the plan done.                                |
 
-Retries per step are limited (configurable, default 2). A failed step ends the plan; the outcome names the step and the table state.
+Retries per step are limited (configurable, default 2). A failed step erases the journal; the outcome names the step.
+A corrupt record erases the journal.
 
-When the coprocessor answers no command within the command timeout, the component reports `powerCycleRequired` and keeps the journal.
+The component reports `powerCycleRequired` and keeps the journal when:
+
+- a command stays busy longer than the command timeout, or
+- the coprocessor reports no ready event within the ready timeout after a reset, while a plan is active.
+
 Only a power cycle clears this state; software cannot do it. After the power cycle, *Resume* continues the plan.
 
-A pending upgrade services upgrade blocks the delete command. Rule 6 of the plan finishes that upgrade before any delete,
-so the component never sends a delete that the upgrade services refuse for this reason.
+A pending upgrade services upgrade blocks the delete command. Rule 3 of the plan finishes that upgrade before any delete.
+The component also checks the table before the delete and fails the step instead of sending a delete that the upgrade services refuse.
 
 ### Staging
 
-Each staged image has a slot in the staging flash: a descriptor sector and the image. The descriptor holds the type, version,
-size and integrity result. A plan uses only images that passed the check. The staged images stay until the application erases them
-or a plan ends with success. After a delete, the radio is not available until the new stack runs: every image that the plan needs
-is in the staging flash before the plan starts.
+The application supplies the staging flash and its slots. Each slot holds a descriptor (size and checksum) and one image.
+The application writes the image in chunks of any size; the component writes doublewords. A plan uses only images that passed the check.
+The staged images stay until the application discards or stages over them. After a delete, the radio is not available
+until the new stack runs: every image that the plan needs is in the staging flash before the plan starts.
 
 ### Flash layout check
 
-The component computes these areas: the journal sector, the largest install area (from the secure flash start and the staged image sizes),
-and the staging slots when the staging flash is internal. It reports each overlap with an application region.
-*Start plan* refuses a plan when an area overlaps.
+The component computes these areas: the journal sector, the install area (from the secure flash start and the staged images),
+and the staging slots when the staging flash is the internal flash. It reports each overlap with an application region,
+and each staging slot that overlaps the journal or the install area. *Make plan* refuses a plan when an area overlaps.
+Before each copy, the component checks the install address again, because a delete moves the secure flash start.
 
 ## Constraints & Limitations
 
-- A coprocessor command blocks the event loop until the coprocessor answers it (milliseconds). Long operations are polled with a timer.
-- The footer layout and magic values come from the vendor image format. A new format needs a change of the component.
+- A coprocessor command blocks the event loop until the coprocessor answers it. A coprocessor that never answers blocks until
+  the watchdog resets the device; the ready timeout then reports `powerCycleRequired`. Long operations are polled with a timer.
+- The footer layout and magic values come from AN5185 section 6.4. A new format needs a change of the component.
+- The image footer gives no stack type. The plan compares the stack version only.
 - The install area is below the secure flash start. With a stack installed, a large stack image fits only after a delete.
+  The install area after a delete is known only after the delete; the copy checks it.
 - A power loss during the upgrade services self-update can leave the coprocessor unresponsive until a power cycle (bench finding, issue #158).
 - The vendor programmer writes to the first application sectors during its own upgrade commands. This component writes only
   the journal, the install area and the staging slots.
