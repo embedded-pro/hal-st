@@ -61,7 +61,7 @@ namespace hal
         struct Timing
         {
             infra::Duration statusPollInterval = std::chrono::milliseconds(100);
-            uint8_t idlePollsBeforeDone = 10;
+            uint16_t idlePollsBeforeRetry = 300;
             infra::Duration commandTimeout = std::chrono::seconds(60);
             infra::Duration readyTimeout = std::chrono::seconds(10);
         };
@@ -103,6 +103,10 @@ namespace hal
         void PollUntilDone();
         void Poll();
         void Confirm();
+        void Done();
+        void Copy();
+        void Copied();
+        void StopPolling();
         bool Confirmed(const UpgradeStep& step) const;
         void Retry();
         void Fail();
@@ -128,7 +132,7 @@ namespace hal
         infra::TimerSingleShot commandTimer;
         bool readingAfterReadyTimeout = false;
         bool resumePending = false;
-        bool busySeen = false;
-        uint8_t idlePolls = 0;
+        uint16_t idlePolls = 0;
+        uint32_t installAddress = 0;
     };
 }

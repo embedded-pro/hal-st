@@ -15,6 +15,22 @@ namespace
     constexpr uint32_t journalSector = 30;
     constexpr uint32_t servicesStart = 60 * sector;
 
+    class EraseCountingFlash
+        : public hal::FlashStub
+    {
+    public:
+        using hal::FlashStub::FlashStub;
+
+        void EraseSectors(uint32_t beginIndex, uint32_t endIndex, infra::Function<void()> onDone) override
+        {
+            if (beginIndex > journalSector)
+                ++installAreaErases;
+            hal::FlashStub::EraseSectors(beginIndex, endIndex, onDone);
+        }
+
+        int installAreaErases = 0;
+    };
+
     class WirelessCoprocessorUpgradeWbTest
         : public testing::Test
         , public infra::ClockFixture
@@ -89,7 +105,7 @@ namespace
             return results;
         }
 
-        hal::FlashStub internalFlash{ 64, sector };
+        EraseCountingFlash internalFlash{ 64, sector };
         hal::FlashStub stagingFlash{ 32, sector };
         std::array<hal::CoprocessorImageStagingWb::Slot, 3> slots{ { { 0, 8 }, { 8, 8 }, { 16, 8 } } };
         std::array<Region, 1> regions{ { { 0, journalSector* sector } } };
@@ -169,6 +185,27 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, stack_downgrade_completes)
 
     EXPECT_EQ(Result::planDone, outcomes.back().result);
     EXPECT_EQ((hal::CoprocessorVersion{ 1, 23, 0 }), fake.stack);
+}
+
+TEST_F(WirelessCoprocessorUpgradeWbTest, install_still_running_after_a_reset_is_not_copied_again)
+{
+    fake.services = { 2, 2, 0 };
+    fake.stack = hal::CoprocessorVersion{ 1, 24, 0 };
+    fake.stackStart = 50 * sector;
+    fake.idlePollsBeforeInstalled = 100;
+    Boot();
+    ExecuteAllActions();
+    Stage(2, hal::test::MakeStackImage(1, 23, 0));
+    internalFlash.installAreaErases = 0;
+
+    hal::PlanOptions options;
+    options.allowWirelessStackDowngrade = true;
+    StartPlan(upgrade->MakePlan(options));
+
+    EXPECT_EQ(Result::planDone, outcomes.back().result);
+    EXPECT_EQ((hal::CoprocessorVersion{ 1, 23, 0 }), fake.stack);
+    EXPECT_EQ(1, fake.upgrades);
+    EXPECT_EQ(1, internalFlash.installAreaErases);
 }
 
 TEST_F(WirelessCoprocessorUpgradeWbTest, pending_services_upgrade_is_finished_before_the_delete)

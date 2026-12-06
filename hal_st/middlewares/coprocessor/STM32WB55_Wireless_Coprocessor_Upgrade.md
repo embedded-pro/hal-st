@@ -2,7 +2,7 @@
 title: "STM32WB55 wireless coprocessor upgrade"
 type: architecture
 status: approved
-version: 2.1.0
+version: 2.2.0
 date: 2026-12-06
 ---
 
@@ -106,11 +106,14 @@ To upgrade:
 
 - **Result check.** FUS restarts during a command and its status is not reliable: on the bench each FUS upgrade reported
   `FUS_STATE_ERR_UNKNOWN` and still succeeded. The component confirms each step from the device information table only.
-  An error before FUS was seen busy does not end the poll.
+  FUS is not busy between its resets while it installs. A step that the table does not confirm for
+  `Config::timing.idlePollsBeforeRetry` polls (30 s) is retried. Each busy poll and each reset starts that time again.
   A step that the table already shows as done is not repeated after a reset.
 - **Torn writes.** A journal record or a staging descriptor torn by a power loss is ignored. A staged image whose checksum
   changed in flash is not staged after a reset.
-- **Retries.** A step that the table does not confirm is retried `Config::maxRetries` times; an install copies the image again.
+- **Retries.** A step that the table does not confirm is retried `Config::maxRetries` times. An install sends the command again.
+  It copies the image again only when the install area differs from the staged image: FUS installs from that area, and an erase
+  during the install leaves no stack. On the bench this happened with a 1 s settle time.
   Then the outcome is `stepFailed` for that step, and the journal is erased.
 - **Pending FUS upgrade.** With `LastFusActiveState` in 0x20 to 0x2F, FUS refuses `FW_DELETE`. The plan installs a newer FUS
   first, and refuses the plan without one. The component never sends a delete while the table shows the pending upgrade.

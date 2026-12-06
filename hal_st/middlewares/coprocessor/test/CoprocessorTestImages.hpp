@@ -115,6 +115,11 @@ namespace hal::test
         Status GetStatus() override
         {
             ++statusRequests;
+            if (deferredInstall && --pollsUntilInstalled == 0)
+            {
+                Install(*deferredInstall);
+                deferredInstall = std::nullopt;
+            }
             if (errorUntilReset)
                 return { State::error, 0x0f };
             if (errorPolls != 0)
@@ -136,7 +141,12 @@ namespace hal::test
         {
             ++upgrades;
             auto image = FindImage();
-            if (image)
+            if (image && idlePollsBeforeInstalled != 0)
+            {
+                deferredInstall = image;
+                pollsUntilInstalled = idlePollsBeforeInstalled;
+            }
+            else if (image)
                 Install(*image);
             busyPolls = 2;
             busyState = State::wirelessStackUpgradeOngoing;
@@ -260,6 +270,9 @@ namespace hal::test
         uint8_t busyPolls = 0;
         uint8_t errorPolls = 0;
         uint8_t errorPollsAfterCommand = 0;
+        uint16_t idlePollsBeforeInstalled = 0;
+        uint16_t pollsUntilInstalled = 0;
+        std::optional<CoprocessorImageFooter> deferredInstall;
         State busyState = State::idle;
 
         int statusRequests = 0;

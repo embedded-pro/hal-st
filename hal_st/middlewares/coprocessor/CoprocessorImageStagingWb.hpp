@@ -57,6 +57,7 @@ namespace hal
         infra::MemoryRange<const StagedCoprocessorImage> Staged() const;
 
         void CopyTo(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool success)>& onDone);
+        void IsCopiedTo(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool copied)>& onDone);
 
     private:
         struct Descriptor
@@ -79,6 +80,9 @@ namespace hal
         void ScanVerify(uint32_t offset);
         void ScanTrailer();
 
+        void ReadDescriptorForCopy(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool)>& onDone, void (CoprocessorImageStagingWb::*next)());
+        void EraseTarget();
+        void StartVerify();
         void CopyChunk(uint32_t offset);
         void VerifyCopy(uint32_t offset);
         void ReportCopy(bool success);
@@ -114,5 +118,6 @@ namespace hal
         hal::Flash* target = nullptr;
         uint32_t targetAddress = 0;
         infra::AutoResetFunction<void(bool)> onCopied;
+        void (CoprocessorImageStagingWb::*afterDescriptor)() = nullptr;
     };
 }

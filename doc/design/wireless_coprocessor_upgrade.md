@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.4.0
+version: 0.5.0
 date: 2026-12-06
 ---
 
@@ -120,7 +120,9 @@ Before each step the component reads the information table. A step that the tabl
 
 ```mermaid
 stateDiagram-v2
-    [*] --> copying : install step
+    [*] --> checking : install step
+    checking --> copied : install area already holds the image
+    checking --> copying : install area differs
     [*] --> requested : delete or start step
     copying --> copied : image copied and read back equal
     copied --> requested : radio stack runs
@@ -128,23 +130,29 @@ stateDiagram-v2
     requested --> issued : upgrade services run after the reset
     requested --> reset : upgrade services report an error and never ran before
     reset --> issued : after the device reset
-    issued --> confirming : idle after busy, idle polls reached, or reset
-    confirming --> done : information table shows the expected result
-    confirming --> retry : table shows the old state
-    retry --> copying : retries left, install step
+    issued --> done : not busy and the information table shows the expected result
+    issued --> retry : not busy and not confirmed for the settle time
+    issued --> issued : reset
+    retry --> checking : retries left, install step
     retry --> requested : retries left, other step
     retry --> failed : no retries left
     done --> [*]
     failed --> [*]
 ```
 
+- *checking*: compare the install area with the staged image. Read only.
 - *copying*: erase the install area and copy the staged image to it. The staged image is checked against its descriptor
   checksum before and after the copy.
 - *requested*: the radio stack runs. The component asks the coprocessor to start the upgrade services. The device resets.
 - *issued*: the command status is not used. The upgrade services restart during a command and report false errors.
   Where the upgrade services never ran before, they report an error until one device reset. The component resets once first.
-- Polling: an error before the command was seen busy counts as idle, because it may be false. The poll ends after the command
-  was seen busy, or after a number of idle or error polls.
+- Polling: idle and error both count as not busy. The upgrade services restart during an install, and are not busy between restarts
+  while the install is not complete. After each poll that is not busy, the component reads the information table. The step is done
+  when the table confirms it. The step is retried only when the table has not confirmed it for the settle time (configurable,
+  default 30 s). Each busy poll and each reset starts the settle time again.
+- The component writes no flash between the command and the result. A retry erases the install area only when the area differs
+  from the staged image. Erasing the area while the upgrade services install from it destroys the old and the new stack
+  (bench finding, issue #158).
 - *confirming*: the expected result per step:
 
 | Step                     | Confirmed when the information table shows                           |

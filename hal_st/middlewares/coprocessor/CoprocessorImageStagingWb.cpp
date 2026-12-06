@@ -138,10 +138,21 @@ namespace hal
 
     void CoprocessorImageStagingWb::CopyTo(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool success)>& onDone)
     {
+        ReadDescriptorForCopy(slot, target, address, onDone, &CoprocessorImageStagingWb::EraseTarget);
+    }
+
+    void CoprocessorImageStagingWb::IsCopiedTo(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool copied)>& onDone)
+    {
+        ReadDescriptorForCopy(slot, target, address, onDone, &CoprocessorImageStagingWb::StartVerify);
+    }
+
+    void CoprocessorImageStagingWb::ReadDescriptorForCopy(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool)>& onDone, void (CoprocessorImageStagingWb::*next)())
+    {
         this->slot = slot;
         this->target = &target;
         targetAddress = address;
         onCopied = onDone;
+        afterDescriptor = next;
 
         flash.ReadBuffer(infra::MakeByteRange(descriptor), SlotStart(slot), [this]()
             {
@@ -153,11 +164,21 @@ namespace hal
 
                 size = descriptor.size;
                 crc.Reset();
-                this->target->EraseSectors(this->target->SectorOfAddress(targetAddress), this->target->SectorOfAddress(targetAddress + size - 1) + 1, [this]()
-                    {
-                        CopyChunk(0);
-                    });
+                (this->*afterDescriptor)();
             });
+    }
+
+    void CoprocessorImageStagingWb::EraseTarget()
+    {
+        target->EraseSectors(target->SectorOfAddress(targetAddress), target->SectorOfAddress(targetAddress + size - 1) + 1, [this]()
+            {
+                CopyChunk(0);
+            });
+    }
+
+    void CoprocessorImageStagingWb::StartVerify()
+    {
+        VerifyCopy(0);
     }
 
     void CoprocessorImageStagingWb::WriteTail(const infra::Function<void()>& onDone)

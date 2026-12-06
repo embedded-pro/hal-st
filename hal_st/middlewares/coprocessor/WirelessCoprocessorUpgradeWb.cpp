@@ -210,18 +210,35 @@ namespace hal
             return;
         }
 
-        journal.Append(CoprocessorUpgradeJournalWb::Mark::copying, *address, [this, installAddress = *address]()
+        installAddress = *address;
+        journal.Append(CoprocessorUpgradeJournalWb::Mark::copying, installAddress, [this]()
             {
-                staging.CopyTo(CurrentStep().slot, flash, installAddress, [this](bool success)
+                staging.IsCopiedTo(CurrentStep().slot, flash, installAddress, [this](bool copied)
                     {
-                        if (success)
-                            journal.Append(CoprocessorUpgradeJournalWb::Mark::copied, 0, [this]()
-                                {
-                                    Issue();
-                                });
+                        if (copied)
+                            Copied();
                         else
-                            Retry();
+                            Copy();
                     });
+            });
+    }
+
+    void WirelessCoprocessorUpgradeWb::Copy()
+    {
+        staging.CopyTo(CurrentStep().slot, flash, installAddress, [this](bool success)
+            {
+                if (success)
+                    Copied();
+                else
+                    Retry();
+            });
+    }
+
+    void WirelessCoprocessorUpgradeWb::Copied()
+    {
+        journal.Append(CoprocessorUpgradeJournalWb::Mark::copied, 0, [this]()
+            {
+                Issue();
             });
     }
 
@@ -318,7 +335,6 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::PollUntilDone()
     {
-        busySeen = false;
         idlePolls = 0;
         commandTimer.Start(config.timing.commandTimeout, [this]()
             {
@@ -337,28 +353,42 @@ namespace hal
 
         if (status.state != FirmwareUpgradeServices::State::idle && status.state != FirmwareUpgradeServices::State::error)
         {
-            busySeen = true;
+            idlePolls = 0;
             return;
         }
 
-        if (!busySeen && ++idlePolls < config.timing.idlePollsBeforeDone)
-            return;
+        information = firmwareUpgradeServices.ReadInformation();
 
+        if (Confirmed(CurrentStep()))
+        {
+            StopPolling();
+            Done();
+        }
+        else if (++idlePolls >= config.timing.idlePollsBeforeRetry)
+        {
+            StopPolling();
+            Retry();
+        }
+    }
+
+    void WirelessCoprocessorUpgradeWb::StopPolling()
+    {
         pollTimer.Cancel();
         commandTimer.Cancel();
-        Confirm();
     }
 
     void WirelessCoprocessorUpgradeWb::Confirm()
     {
         information = firmwareUpgradeServices.ReadInformation();
 
-        if (!Confirmed(CurrentStep()))
-        {
+        if (Confirmed(CurrentStep()))
+            Done();
+        else
             Retry();
-            return;
-        }
+    }
 
+    void WirelessCoprocessorUpgradeWb::Done()
+    {
         auto index = journal.CurrentStep();
         auto action = CurrentStep().action;
         journal.Append(CoprocessorUpgradeJournalWb::Mark::done, 0, [this, index, action]()
