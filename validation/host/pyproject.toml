@@ -27,6 +27,7 @@ dev = ["ruff>=0.5"]
 
 [project.scripts]
 hal-st-console = "hal_st_validation.console:main"
+hal-st-coprocessor-upgrade = "hal_st_validation.coprocessor_upgrade:main"
 
 [tool.setuptools.packages.find]
 include = ["hal_st_validation*"]

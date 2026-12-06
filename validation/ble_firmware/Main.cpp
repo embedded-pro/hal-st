@@ -7,6 +7,9 @@
 #include "services/hil/HilSystemCommands.hpp"
 #include "services/peripheral/DebugLed.hpp"
 #include "validation/ble_firmware/BleGroup.hpp"
+#if defined(STM32WB)
+#include "validation/ble_firmware/CoprocessorGroup.hpp"
+#endif
 #include "validation/firmware/BoardInfoStm.hpp"
 #include "validation/firmware/Console.hpp"
 #include "validation/firmware/PinFactoryStm.hpp"
@@ -33,6 +36,9 @@ int main()
     static services::HilSystemCommands system{ context, boardInfo, reset };
 
     static validation::BleCommands ble{ context };
+#if defined(STM32WB)
+    static validation::CoprocessorCommands coprocessor{ context };
+#endif
 
     system.PrintBoot();
     eventInfrastructure.Run();

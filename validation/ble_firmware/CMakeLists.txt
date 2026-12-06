@@ -11,6 +11,7 @@ target_include_directories(hal_st.validation_ble_firmware PRIVATE
 
 target_link_libraries(hal_st.validation_ble_firmware PRIVATE
     services.hil
+    services.hil.commands
     services.ble
     services.ble_profile
     services.util
@@ -31,6 +32,8 @@ target_sources(hal_st.validation_ble_firmware PRIVATE
     BleReporter.hpp
     BleRoles.cpp
     BleRoles.hpp
+    $<$<STREQUAL:${TARGET_MCU},stm32wb55>:CoprocessorGroup.cpp>
+    $<$<STREQUAL:${TARGET_MCU},stm32wb55>:CoprocessorGroup.hpp>
     Main.cpp
     ../firmware/BoardInfoStm.cpp
     ../firmware/BoardInfoStm.hpp
