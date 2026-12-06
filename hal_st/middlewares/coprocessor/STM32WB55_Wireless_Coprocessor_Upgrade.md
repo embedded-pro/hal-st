@@ -109,7 +109,7 @@ To upgrade:
 - **Result check.** FUS restarts during a command and its status is not reliable: on the bench each FUS upgrade reported
   `FUS_STATE_ERR_UNKNOWN` and still succeeded. The component confirms each step from the device information table only.
   While FUS runs, a stack is installed when the table's stack version is not 0xFFFFFFFF (AN5185). The stack type byte is
-  not used: on the bench FUS 2.2.0 reported 1.24.0 with stack type 0.
+  not used: on the bench it did not show 1.24.0 while FUS 2.2.0 ran.
   FUS is not busy between its resets while it installs. A step that the table does not confirm for
   `Config::timing.idlePollsBeforeRetry` polls (3 polls of `Config::timing.statusPollInterval`, 10 s as in ST's BLE_Ota) is retried. Each busy poll and each reset starts that time again.
   A step that the table already shows as done is not repeated after a reset.
