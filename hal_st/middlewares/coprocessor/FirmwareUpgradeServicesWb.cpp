@@ -8,10 +8,6 @@ namespace hal
 {
     namespace
     {
-        constexpr uint8_t noStack = INFO_STACK_TYPE_NONE;
-        constexpr uint8_t erasedStackType = 0xff;
-        constexpr uint32_t erasedVersion = 0xffffffff;
-
         FirmwareUpgradeServices::State ToState(uint8_t value)
         {
             if (value == FUS_STATE_VALUE_IDLE)
@@ -53,9 +49,7 @@ namespace hal
             information.wirelessStackType = stackType;
             information.lastFirmwareUpgradeServicesState = table.LastFusActiveState;
             information.firmwareUpgradeServicesUpgradePending = ToState(table.LastFusActiveState) == FirmwareUpgradeServices::State::firmwareUpgradeServicesUpgradeOngoing;
-
-            if (stackType != noStack && stackType != erasedStackType && table.WirelessStackVersion != 0 && table.WirelessStackVersion != erasedVersion)
-                information.wirelessStack = ToVersion(table.WirelessStackVersion);
+            information.wirelessStack = InstalledWirelessStack(table.WirelessStackVersion);
         }
 
         void ReadWhileWirelessStackRuns(CoprocessorInformation& information)

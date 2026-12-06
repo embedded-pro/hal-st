@@ -99,7 +99,7 @@ Inputs: the version report and the staged images. The rules, in order:
    With the downgrade option, any other version than the running stack is installed. Upgrade services are never downgraded.
 5. Stack image with pairing data migration, and final upgrade services that cannot install that format: refuse (stack needs newer services).
 6. A stack is installed: add a delete step before the install. The vendor programmer does the same. With a stack installed,
-   the upgrade services move the new image after the install; on the bench that move failed (issue #158).
+   the upgrade services refused an intact image placed below the installed stack on the bench (issue #158).
 7. After an install, add a start step. With no install, add a start step when other steps exist or the upgrade services run.
 8. An install area below the lowest allowed address: refuse (does not fit). An area that overlaps: refuse (layout overlap).
 9. No step: refuse (nothing to do).

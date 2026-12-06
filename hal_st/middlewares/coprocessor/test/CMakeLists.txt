@@ -7,6 +7,7 @@ target_sources(hal_st.wireless_coprocessor_upgrade_test PRIVATE
     TestCoprocessorImageWb.cpp
     TestCoprocessorUpgradeJournalWb.cpp
     TestCoprocessorUpgradePlanWb.cpp
+    TestFirmwareUpgradeServicesWb.cpp
     TestWirelessCoprocessorUpgradeWb.cpp
 )
 

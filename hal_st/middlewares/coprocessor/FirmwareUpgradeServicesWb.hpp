@@ -66,6 +66,14 @@ namespace hal
         ~FirmwareUpgradeServices() = default;
     };
 
+    inline std::optional<CoprocessorVersion> InstalledWirelessStack(uint32_t deviceInfoStackVersion)
+    {
+        if (deviceInfoStackVersion == 0 || deviceInfoStackVersion == 0xffffffff)
+            return std::nullopt;
+
+        return CoprocessorVersion{ static_cast<uint8_t>(deviceInfoStackVersion >> 24), static_cast<uint8_t>(deviceInfoStackVersion >> 16), static_cast<uint8_t>(deviceInfoStackVersion >> 8) };
+    }
+
     class FirmwareUpgradeServicesWb
         : public FirmwareUpgradeServices
     {

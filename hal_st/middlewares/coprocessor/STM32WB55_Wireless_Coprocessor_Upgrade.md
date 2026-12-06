@@ -2,7 +2,7 @@
 title: "STM32WB55 wireless coprocessor upgrade"
 type: architecture
 status: approved
-version: 2.4.0
+version: 2.5.0
 date: 2026-12-06
 ---
 
@@ -55,8 +55,8 @@ The image goes where AN5185 section 2.1 and STM32CubeProgrammer put it:
 The plan deletes an installed stack before it installs another, as STM32CubeProgrammer does with `firstinstall=0`
 (AN5185 FAQ). The SFSA then moves up to the start of FUS, and the stack goes to ST's address (0x080D0000 for the full stack 1.21 to 1.24).
 BLE stops until the new stack runs, so every image is staged before the plan starts. Pairing data stays: FUS v2 keeps the NVM
-section on delete. Bench finding (issue #158): FUS 2.2.0 deleted 1.24.0 and then reported `FUS_STATE_IMG_CORRUPTED` for an
-intact 1.23.0 image placed below it, and left SFSA at 0xD0.
+section on delete. Bench finding (issue #158): with 1.24.0 installed, FUS 2.2.0 reported `FUS_STATE_IMG_CORRUPTED` for an intact 1.23.0
+image placed below it, kept 1.24.0 and stayed in FUS.
 
 ## Use
 
@@ -108,6 +108,8 @@ To upgrade:
 
 - **Result check.** FUS restarts during a command and its status is not reliable: on the bench each FUS upgrade reported
   `FUS_STATE_ERR_UNKNOWN` and still succeeded. The component confirms each step from the device information table only.
+  While FUS runs, a stack is installed when the table's stack version is not 0xFFFFFFFF (AN5185). The stack type byte is
+  not used: on the bench FUS 2.2.0 reported 1.24.0 with stack type 0.
   FUS is not busy between its resets while it installs. A step that the table does not confirm for
   `Config::timing.idlePollsBeforeRetry` polls (3 polls of `Config::timing.statusPollInterval`, 10 s as in ST's BLE_Ota) is retried. Each busy poll and each reset starts that time again.
   A step that the table already shows as done is not repeated after a reset.
