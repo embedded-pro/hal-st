@@ -1,5 +1,5 @@
-#include "hal_st/middlewares/ble_middleware/WirelessCoprocessorUpgradeWb.hpp"
-#include "hal_st/middlewares/ble_middleware/test/CoprocessorTestImages.hpp"
+#include "hal_st/middlewares/coprocessor/WirelessCoprocessorUpgradeWb.hpp"
+#include "hal_st/middlewares/coprocessor/test/CoprocessorTestImages.hpp"
 #include "infra/timer/test_helper/ClockFixture.hpp"
 #include "gtest/gtest.h"
 #include <optional>

@@ -1,4 +1,4 @@
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageWb.hpp"
 
 namespace hal
 {

@@ -1,4 +1,4 @@
-#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradeJournalWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorUpgradeJournalWb.hpp"
 #include "infra/util/ReallyAssert.hpp"
 #include <algorithm>
 

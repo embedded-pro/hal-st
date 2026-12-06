@@ -1,5 +1,5 @@
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageStagingWb.hpp"
-#include "hal_st/middlewares/ble_middleware/test/CoprocessorTestImages.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageStagingWb.hpp"
+#include "hal_st/middlewares/coprocessor/test/CoprocessorTestImages.hpp"
 #include "infra/event/test_helper/EventDispatcherFixture.hpp"
 #include "gtest/gtest.h"
 #include <optional>

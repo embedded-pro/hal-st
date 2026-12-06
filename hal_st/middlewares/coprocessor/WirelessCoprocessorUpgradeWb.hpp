@@ -1,10 +1,10 @@
 #pragma once
 
 #include "hal/interfaces/Flash.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageStagingWb.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradeJournalWb.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradePlanWb.hpp"
-#include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageStagingWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorUpgradeJournalWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorUpgradePlanWb.hpp"
+#include "hal_st/middlewares/coprocessor/FirmwareUpgradeServicesWb.hpp"
 #include "infra/timer/Timer.hpp"
 #include "infra/util/BoundedVector.hpp"
 #include "infra/util/Function.hpp"

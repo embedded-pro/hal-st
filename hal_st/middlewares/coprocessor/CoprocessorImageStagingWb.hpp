@@ -1,8 +1,8 @@
 #pragma once
 
 #include "hal/interfaces/Flash.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageWb.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradePlanWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorUpgradePlanWb.hpp"
 #include "infra/util/AutoResetFunction.hpp"
 #include "infra/util/BoundedVector.hpp"
 #include "infra/util/ByteRange.hpp"

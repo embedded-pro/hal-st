@@ -23,7 +23,7 @@ date: 2026-12-06
 - Check the flash layout: report when the journal, install area or staging area overlaps the application or its data.
 
 Issue: [#158](https://github.com/embedded-pro/hal-st/issues/158).
-Target, vendor procedure, version matrix and use: [usage document](../../hal_st/middlewares/ble_middleware/STM32WB55_Wireless_Coprocessor_Upgrade.md).
+Target, vendor procedure, version matrix and use: [usage document](../../hal_st/middlewares/coprocessor/STM32WB55_Wireless_Coprocessor_Upgrade.md).
 
 ## Context
 

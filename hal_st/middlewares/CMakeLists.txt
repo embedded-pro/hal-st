@@ -1,4 +1,5 @@
 add_subdirectory(STM32_WPAN)
 add_subdirectory(ble_middleware)
+add_subdirectory(coprocessor)
 
 emil_exclude_directory_from_clang_format(STM32_WPAN)

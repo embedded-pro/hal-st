@@ -25,8 +25,8 @@ The procedure follows AN5185, ST firmware upgrade services for STM32WB Series [1
 | `hal::SystemTransportLayerWb`            | `OnFirmwareUpgradeServicesRunning()` reports that CPU2 came up running FUS instead of the wireless stack |
 | `hal::FlashCoordinatedWithWirelessStack` | `FirmwareUpgradeServicesReady()` releases flash operations while FUS runs                             |
 
-The logic builds for the host as `hal_st.wireless_coprocessor_upgrade`, with unit tests in `test/`. Only
-`FirmwareUpgradeServicesWb.cpp` is target code.
+The components are in `hal_st.wireless_coprocessor_upgrade`, apart from the BLE stack in `hal_st.ble_middleware`: link both.
+The logic builds for the host, with unit tests in `test/`. Only `FirmwareUpgradeServicesWb.cpp` is target code.
 
 ## Version matrix
 

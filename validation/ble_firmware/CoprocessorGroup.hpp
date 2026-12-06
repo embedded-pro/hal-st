@@ -1,8 +1,8 @@
 #pragma once
 
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageStagingWb.hpp"
-#include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
-#include "hal_st/middlewares/ble_middleware/WirelessCoprocessorUpgradeWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageStagingWb.hpp"
+#include "hal_st/middlewares/coprocessor/FirmwareUpgradeServicesWb.hpp"
+#include "hal_st/middlewares/coprocessor/WirelessCoprocessorUpgradeWb.hpp"
 #include "hal_st/stm32fxxx/FlashCoordinatedWithWirelessStack.hpp"
 #include "hal_st/stm32fxxx/FlashInternalStm.hpp"
 #include "hal_st/stm32fxxx/WatchDogStm.hpp"

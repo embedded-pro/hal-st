@@ -1,7 +1,7 @@
 #pragma once
 
 #include "hal/interfaces/Flash.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradePlanWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorUpgradePlanWb.hpp"
 #include "infra/util/AutoResetFunction.hpp"
 #include "infra/util/Function.hpp"
 #include <array>

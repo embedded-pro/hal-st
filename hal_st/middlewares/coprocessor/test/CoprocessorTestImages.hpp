@@ -1,9 +1,9 @@
 #pragma once
 
 #include "hal/interfaces/test_doubles/FlashStub.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageStagingWb.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageWb.hpp"
-#include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageStagingWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageWb.hpp"
+#include "hal_st/middlewares/coprocessor/FirmwareUpgradeServicesWb.hpp"
 #include <cstdint>
 #include <vector>
 

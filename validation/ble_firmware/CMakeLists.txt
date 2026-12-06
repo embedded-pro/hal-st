@@ -18,6 +18,7 @@ target_link_libraries(hal_st.validation_ble_firmware PRIVATE
     services.peripheral
     services.tracer
     hal_st.ble_middleware
+    $<$<STREQUAL:${TARGET_MCU},stm32wb55>:hal_st.wireless_coprocessor_upgrade>
     hal_st.instantiations
     hal_st.stm32fxxx
     hal_st.synchronous_stm32fxxx

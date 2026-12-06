@@ -1,4 +1,4 @@
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageStagingWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageStagingWb.hpp"
 #include "infra/event/EventDispatcher.hpp"
 #include "infra/util/ReallyAssert.hpp"
 #include <algorithm>

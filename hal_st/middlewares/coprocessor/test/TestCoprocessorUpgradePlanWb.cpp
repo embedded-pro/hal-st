@@ -1,4 +1,4 @@
-#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradePlanWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorUpgradePlanWb.hpp"
 #include "gtest/gtest.h"
 #include <vector>
 

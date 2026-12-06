@@ -1,4 +1,4 @@
-#include "hal_st/middlewares/ble_middleware/WirelessCoprocessorUpgradeWb.hpp"
+#include "hal_st/middlewares/coprocessor/WirelessCoprocessorUpgradeWb.hpp"
 #include "infra/util/ReallyAssert.hpp"
 #include <algorithm>
 

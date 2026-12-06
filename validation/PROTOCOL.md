@@ -718,7 +718,7 @@ Behaviour of hal-st and the ST stack that the specification leaves open, and tha
 
 ## Wireless coprocessor upgrade (`hal::WirelessCoprocessorUpgradeWb`, `hal_st.validation_ble_firmware`, STM32WB55 only)
 
-The `copro` group of the BLE image upgrades and downgrades the wireless stack, and checks the refusals of the upgrade services (FUS), from the application. The usage is in [STM32WB55_Wireless_Coprocessor_Upgrade.md](../hal_st/middlewares/ble_middleware/STM32WB55_Wireless_Coprocessor_Upgrade.md).
+The `copro` group of the BLE image upgrades and downgrades the wireless stack, and checks the refusals of the upgrade services (FUS), from the application. The usage is in [STM32WB55_Wireless_Coprocessor_Upgrade.md](../hal_st/middlewares/coprocessor/STM32WB55_Wireless_Coprocessor_Upgrade.md).
 `hal_st_validation.coprocessor_upgrade` (`hal-st-coprocessor-upgrade --port <port> --images <folder> --fetch`) runs the bench sequence: 1.24.0 to 1.23.0, 1.23.0 to 1.17.0, 1.17.0 to 1.24.0 through a delete, and the FUS refusals.
 
 - `copro` and `ble` share the coprocessor: after one of `copro.open` and `ble.open`, the other returns `ERR busy` until a `reset`.

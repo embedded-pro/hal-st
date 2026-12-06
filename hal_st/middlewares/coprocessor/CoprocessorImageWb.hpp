@@ -1,6 +1,6 @@
 #pragma once
 
-#include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
+#include "hal_st/middlewares/coprocessor/FirmwareUpgradeServicesWb.hpp"
 #include "infra/util/ByteRange.hpp"
 #include <cstdint>
 

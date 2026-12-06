@@ -1,7 +1,7 @@
 #pragma once
 
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageWb.hpp"
-#include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageWb.hpp"
+#include "hal_st/middlewares/coprocessor/FirmwareUpgradeServicesWb.hpp"
 #include "infra/util/BoundedVector.hpp"
 #include "infra/util/MemoryRange.hpp"
 #include <cstdint>

@@ -1,5 +1,5 @@
-#include "hal_st/middlewares/ble_middleware/CoprocessorImageWb.hpp"
-#include "hal_st/middlewares/ble_middleware/test/CoprocessorTestImages.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorImageWb.hpp"
+#include "hal_st/middlewares/coprocessor/test/CoprocessorTestImages.hpp"
 #include "gtest/gtest.h"
 #include <array>
 

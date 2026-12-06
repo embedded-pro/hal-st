@@ -118,7 +118,7 @@ Scope: host tools that people install and run, GUI or console.
     and `PinoutTableDefault`.
   - `hal_st/synchronous_stm32fxxx/` — blocking variants. `hal_st/instantiations/` — board event infrastructure.
   - `hal_st/bringup/` — startup glue; Cortex-M core code comes from EMIL `hal.cortex_m`.
-  - `hal_st/middlewares/` — `STM32_WPAN`, `ble_middleware`. `hal_st_lwip/` — lwIP instantiations.
+  - `hal_st/middlewares/` — `STM32_WPAN`, `ble_middleware` (BLE stack), `coprocessor` (WB coprocessor upgrade, `hal_st.wireless_coprocessor_upgrade`). `hal_st_lwip/` — lwIP instantiations.
   - `st/` — vendor CMSIS, HAL sources, `hal_conf/`, `ldscripts/`. `services/st_util/` — ST bootloader communicator.
   - `validation/` — hardware-in-the-loop app: `firmware/` (`hal_st.validation_firmware`), `host/` (pytest and an
     Analog Discovery 3); commands in `validation/PROTOCOL.md`.
@@ -166,6 +166,6 @@ pytest validation/host/tests/unit
 
 - No unit tests: drivers are validated on hardware (`validation/`, boards, logic analyser). Workflow step 4 and
   *Testing* do not apply to drivers. `services/st_util/test/` is a legacy exception; do not extend it.
-- `hal_st/middlewares/ble_middleware/test/` tests the host-buildable logic of `hal_st.wireless_coprocessor_upgrade`.
+- `hal_st/middlewares/coprocessor/test/` tests the host-buildable logic of `hal_st.wireless_coprocessor_upgrade`.
   Code that builds for the host without the HAL may have unit tests there.
 - Vendor code (`st/`, `hal_st/middlewares/`) and `generated/` keep their own style.

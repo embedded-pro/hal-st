@@ -1,5 +1,5 @@
 #include "hal/interfaces/test_doubles/FlashStub.hpp"
-#include "hal_st/middlewares/ble_middleware/CoprocessorUpgradeJournalWb.hpp"
+#include "hal_st/middlewares/coprocessor/CoprocessorUpgradeJournalWb.hpp"
 #include "infra/event/test_helper/EventDispatcherFixture.hpp"
 #include "gtest/gtest.h"
 #include <optional>

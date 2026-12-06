@@ -1,4 +1,4 @@
-#include "hal_st/middlewares/ble_middleware/FirmwareUpgradeServicesWb.hpp"
+#include "hal_st/middlewares/coprocessor/FirmwareUpgradeServicesWb.hpp"
 #include "mbox_def.h"
 #include "shci.h"
 #include "stm32wbxx_ll_system.h"
