@@ -734,6 +734,7 @@ The `copro` group of the BLE image upgrades and downgrades the wireless stack, a
 - `copro.write <hex>` → `OK`: the next bytes of the image, at most 120
 - `copro.end crc=<n>` → `OK check=none type=fus|stack version=<version> migration=0|1`, or `OK check=sizeinvalid|footernotfound|typeunknown|integrityfailed`: `crc` is `zlib.crc32` of the image
 - `copro.discard <slot>` → `OK`
+- `copro.erase <page> <count>` → `OK`: erases flash pages between the journal and the SFSA, for bench recovery of left-over images; `ERR range` outside that area
 - `copro.plan [downgrade=0|1]` → `OK refusal=<refusal> steps=<action>:<slot>:<version>,...|-`; `refusal` is `none`, `nothingtodo`, `intermediatemissing`, `stackneedsnewerservices`, `pendingupgradewithoutimage`, `doesnotfit`, `layoutoverlap` or `secureareanotreleased`; `action` is `installfus`, `deletestack`, `installstack` or `startstack`. `downgrade=1` allows an older stack
 - `copro.start [downgrade=0|1]` → as `copro.plan`, and starts the plan; `ERR failed` for a refused plan
 - `EVT copro outcome=idle|stepdone|plandone|stepfailed|powercyclerequired|secureareanotreleased step=<n> action=<action>` followed by the fields of `copro.info` up to `last`, then `fusstate=<n> fuserror=<n>`: the last FUS state other than idle that the upgrade read since the boot, as `copro.status` prints it

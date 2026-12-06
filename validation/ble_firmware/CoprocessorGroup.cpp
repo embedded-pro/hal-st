@@ -113,6 +113,7 @@ namespace validation
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Write>("copro.write", "<hex>", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::End>("copro.end", "crc=<n>", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Discard>("copro.discard", "<slot>", *this, context.response),
+              services::HilBind<CoprocessorCommands, &CoprocessorCommands::Erase>("copro.erase", "<page> <count>", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Plan>("copro.plan", "[downgrade=0|1]", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Start>("copro.start", "[downgrade=0|1]", *this, context.response),
           } }
@@ -412,6 +413,33 @@ namespace validation
             Print(line, check.footer.version);
             line << " migration=" << (check.footer.pairingDataMigration ? "1" : "0");
         }
+    }
+
+    HilStatus CoprocessorCommands::Erase(const services::HilArguments& arguments)
+    {
+        if (!arguments.Shape(2, 2, {}))
+            return HilStatus::usage;
+
+        if (auto status = NeedReady(); status != HilStatus::done)
+            return status;
+
+        auto lastPage = upgrade->Information().secureFlashStart / FLASH_PAGE_SIZE;
+        auto status = HilStatus::done;
+        uint32_t page = 0;
+        uint32_t count = 0;
+        arguments.NumberAt(0, page, journalPage + 1, lastPage - 1, status);
+        arguments.NumberAt(1, count, 1, lastPage - journalPage - 1, status);
+        if (status != HilStatus::done)
+            return status;
+        if (page + count > lastPage)
+            return HilStatus::range;
+
+        operation = pending.Start(std::chrono::milliseconds(stagingStepTimeoutMs));
+        flash->EraseSectors(page, page + count, [this]()
+            {
+                Complete();
+            });
+        return HilStatus::done;
     }
 
     HilStatus CoprocessorCommands::ParsePlanOptions(const services::HilArguments& arguments, hal::PlanOptions& options) const
