@@ -41,6 +41,7 @@ namespace validation
 
         services::HilStatus Open(const services::HilArguments& arguments);
         services::HilStatus Info(const services::HilArguments& arguments);
+        services::HilStatus Status(const services::HilArguments& arguments);
         services::HilStatus Layout(const services::HilArguments& arguments);
         services::HilStatus Begin(const services::HilArguments& arguments);
         services::HilStatus Write(const services::HilArguments& arguments);
@@ -76,6 +77,6 @@ namespace validation
         bool ready = false;
         std::array<uint8_t, 120> chunk{};
 
-        std::array<Command, 9> commands;
+        std::array<Command, 10> commands;
     };
 }

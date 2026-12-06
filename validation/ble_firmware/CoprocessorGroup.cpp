@@ -94,6 +94,7 @@ namespace validation
         , commands{ {
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Open>("copro.open", "[journal=<page>]", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Info>("copro.info", "", *this, context.response),
+              services::HilBind<CoprocessorCommands, &CoprocessorCommands::Status>("copro.status", "", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Layout>("copro.layout", "", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Begin>("copro.begin", "<slot> <size>", *this, context.response),
               services::HilBind<CoprocessorCommands, &CoprocessorCommands::Write>("copro.write", "<hex>", *this, context.response),
@@ -220,6 +221,23 @@ namespace validation
             Print(line, image.footer.version);
         }
 
+        return HilStatus::done;
+    }
+
+    HilStatus CoprocessorCommands::Status(const services::HilArguments& arguments)
+    {
+        if (!arguments.Shape(0, 0, {}))
+            return HilStatus::usage;
+
+        if (!upgrade)
+            return HilStatus::notOpen;
+
+        // The state request restarts a running wireless stack into the upgrade services
+        if (upgrade->Information().runningFirmware != hal::RunningFirmware::firmwareUpgradeServices)
+            return HilStatus::unsupported;
+
+        auto status = firmwareUpgradeServices.GetStatus();
+        context.response.Ok() << " state=" << static_cast<uint32_t>(status.state) << " error=" << static_cast<uint32_t>(status.errorCode);
         return HilStatus::done;
     }
 
