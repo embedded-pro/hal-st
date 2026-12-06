@@ -130,16 +130,17 @@ namespace hal
     std::optional<uint32_t> CoprocessorInstallAddress(const StagedCoprocessorImage& image, uint32_t secureFlashStart, CoprocessorVersion runningServices, const InstallLimits& limits)
     {
         uint32_t below = image.size;
+        auto top = std::min(secureFlashStart, limits.flashSize);
+        auto pairingDataKept = top < std::min(limits.firmwareUpgradeServicesStart, limits.flashSize);
 
         if (image.footer.type == CoprocessorImageType::wirelessStack)
         {
-            if (image.footer.pairingDataMigration)
+            if (image.footer.pairingDataMigration && !pairingDataKept)
                 below += image.footer.nvmSections * coprocessorImageUnit;
-            else if (runningServices < servicesWithNvmSections)
+            else if (!image.footer.pairingDataMigration && runningServices < servicesWithNvmSections)
                 below += limits.sectorSize;
         }
 
-        auto top = std::min(secureFlashStart, limits.flashSize);
         if (top < below || AlignDown(top - below, limits.sectorSize) < limits.lowestAddress)
             return std::nullopt;
 

@@ -119,7 +119,7 @@ namespace hal
     InstallLimits WirelessCoprocessorUpgradeWb::Limits() const
     {
         auto top = std::min(flash.TotalSize(), config.firmwareUpgradeServicesStart);
-        return { journal.End(), flash.TotalSize(), flash.SizeOfSector(flash.SectorOfAddress(journal.Start())), top - std::min(top, config.maxPairingDataSize) };
+        return { journal.End(), flash.TotalSize(), flash.SizeOfSector(flash.SectorOfAddress(journal.Start())), top - std::min(top, config.maxPairingDataSize), top };
     }
 
     void WirelessCoprocessorUpgradeWb::AddOverlaps(Overlaps& overlaps, Area area, Region region) const

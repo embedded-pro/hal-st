@@ -113,6 +113,9 @@ Example: old upgrade services and an old stack, with the intermediate and the ne
 
 The install address follows the vendor procedure: the end of the image is directly below the secure flash start.
 Below the image, the stack reserves its NVM section (pairing data migration format) or, under older upgrade services, one sector.
+The NVM section is not reserved again when the secure flash start is already below the upgrade services start: the upgrade
+services keep that section after a delete. An image below the address that the upgrade services compute is moved by them;
+on the bench such installs failed (issue #158).
 
 ### Step
 

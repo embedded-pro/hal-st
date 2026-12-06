@@ -64,6 +64,7 @@ namespace hal
         uint32_t flashSize = 0;
         uint32_t sectorSize = 0;
         uint32_t lowestSecureFlashStartWithoutStack = 0;
+        uint32_t firmwareUpgradeServicesStart = 0;
     };
 
     bool SecureAreaNotReleased(const CoprocessorInformation& information, const InstallLimits& limits);

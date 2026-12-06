@@ -248,3 +248,18 @@ TEST(CoprocessorInstallAddressTest, follows_an5185)
     EXPECT_EQ(0xac000, hal::CoprocessorInstallAddress(image, 0xd0000, { 2, 0, 0 }, limits));
     EXPECT_EQ(std::nullopt, hal::CoprocessorInstallAddress(image, 0x60000, { 2, 0, 0 }, limits));
 }
+
+TEST(CoprocessorInstallAddressTest, pairing_data_section_is_subtracted_only_when_not_yet_kept_below_the_services)
+{
+    hal::InstallLimits limits{ 0x40000, 0x100000, sector };
+    limits.firmwareUpgradeServicesStart = 0xf4000;
+    hal::StagedCoprocessorImage image;
+    image.size = 130488;
+    image.footer.type = hal::CoprocessorImageType::wirelessStack;
+    image.footer.pairingDataMigration = true;
+    image.footer.nvmSections = 4;
+
+    EXPECT_EQ(0xd0000, hal::CoprocessorInstallAddress(image, 0xf4000, { 2, 2, 0 }, limits));
+    EXPECT_EQ(0xd0000, hal::CoprocessorInstallAddress(image, 0xf0000, { 2, 2, 0 }, limits));
+    EXPECT_EQ(0xb0000, hal::CoprocessorInstallAddress(image, 0xd0000, { 2, 2, 0 }, limits));
+}

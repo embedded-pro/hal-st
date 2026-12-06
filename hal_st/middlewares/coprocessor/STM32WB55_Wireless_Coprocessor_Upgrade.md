@@ -49,7 +49,9 @@ FUS takes no image address. It looks for the image directly below the secure fla
 The image goes where AN5185 section 2.1 and STM32CubeProgrammer put it:
 
 - FUS image: `SFSA - size`, rounded down to a page
-- Stack, pairing data migration format: `SFSA - size - NVM section`, rounded down to a page; the NVM section size is in the image footer
+- Stack, pairing data migration format: `SFSA - size - NVM section`, rounded down to a page; the NVM section size is in the image footer.
+  With SFSA below the FUS start (0xF4: FUS v2 kept the NVM section, SFSA 0xF0, or a stack is installed): `SFSA - size`.
+  Both give ST's 0x080D0000 for the full stack 1.21 to 1.24 after a delete.
 - Stack, legacy format: `SFSA - size` under FUS 2.x, and one page lower under FUS 1.x
 
 The plan deletes an installed stack before it installs another, as STM32CubeProgrammer does with `firstinstall=0`
