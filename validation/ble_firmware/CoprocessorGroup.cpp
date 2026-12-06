@@ -14,7 +14,6 @@ namespace validation
     {
         using services::HilStatus;
 
-        // Application below 0x40000; staging slots for an upgrade services image and two stacks, then the journal
         constexpr std::array<hal::WirelessCoprocessorUpgradeWb::Region, 1> applicationRegions{ { { 0, 0x40000 } } };
         constexpr std::array<hal::CoprocessorImageStagingWb::Slot, 3> slots{ { { 64, 7 }, { 71, 38 }, { 109, 38 } } };
         constexpr uint32_t defaultJournalPage = 147;
@@ -138,7 +137,6 @@ namespace validation
         internalFlash.emplace(FLASH_SIZE / FLASH_PAGE_SIZE, FLASH_PAGE_SIZE, infra::ConstByteRange(flashStart, flashStart + FLASH_SIZE));
         flash.emplace(*internalFlash, watchdog, hal::FlashCoordinatedWithWirelessStack::WirelessStack::starting);
         staging.emplace(*flash, infra::MakeRange(slots));
-        // Constructed before the coprocessor reports ready: the upgrade starts its ready timeout
         upgrade.emplace(*flash, page, *staging, firmwareUpgradeServices, infra::MakeRange(applicationRegions), [this](hal::WirelessCoprocessorUpgradeWb::Outcome outcome)
             {
                 Outcome(outcome);
@@ -232,7 +230,6 @@ namespace validation
         if (!upgrade)
             return HilStatus::notOpen;
 
-        // The state request restarts a running wireless stack into the upgrade services
         if (upgrade->Information().runningFirmware != hal::RunningFirmware::firmwareUpgradeServices)
             return HilStatus::unsupported;
 

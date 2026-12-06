@@ -28,7 +28,6 @@ STACK_SLOTS = (1, 2)
 PLAN_TIMEOUT_S = 900.0
 CUBE_WB = "https://raw.githubusercontent.com/STMicroelectronics/STM32CubeWB/{tag}/Projects/STM32WB_Copro_Wireless_Binaries/STM32WB5x/{name}"
 STACK = "stm32wb5x_BLE_Stack_full_fw.bin"
-# Saved name: (STM32CubeWB tag, file name)
 IMAGES = {
     "full_v1.17.0.bin": ("v1.17.0", STACK),
     "full_v1.23.0.bin": ("v1.23.0", STACK),
@@ -230,7 +229,6 @@ def main(argv: list[str] | None = None) -> int:
             current = coprocessor.info()
             image = Image.load(arguments.images, f"full_v{step}.bin")
             downgrade = tuple(map(int, step.split("."))) < tuple(map(int, current["stack"].split(".")))
-            # The journal in the last page below the running stack forces the delete path
             journal = DEFAULT_JOURNAL_PAGE if downgrade else int(current["sfsa"]) // PAGE - 1
             stack_change(coprocessor, image, step, downgrade, journal)
     except BenchError as error:

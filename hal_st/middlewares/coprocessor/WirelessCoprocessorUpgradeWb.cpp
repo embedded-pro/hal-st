@@ -29,7 +29,6 @@ namespace hal
     {
         really_assert(journalSector + 1 < flash.NumberOfSectors());
 
-        // The coprocessor never reporting ready while a plan runs means it hangs until a power cycle
         readyTimer.Start(config.timing.readyTimeout, [this]()
             {
                 readingAfterReadyTimeout = true;
@@ -53,7 +52,6 @@ namespace hal
         this->runningFirmware = runningFirmware;
         information = firmwareUpgradeServices.ReadInformation();
 
-        // The journal read of the ready timeout is in progress: continue when it ends
         if (readingAfterReadyTimeout)
             resumePending = true;
         else
@@ -227,7 +225,6 @@ namespace hal
             });
     }
 
-    // Checked again before each copy: a delete moves the secure flash start, and with it the install area
     std::optional<uint32_t> WirelessCoprocessorUpgradeWb::InstallAddress(const UpgradeStep& step) const
     {
         auto staged = staging.Staged();
@@ -266,7 +263,6 @@ namespace hal
     {
         const auto& step = CurrentStep();
 
-        // A pending upgrade services upgrade makes the upgrade services refuse the delete
         if (step.action == UpgradeAction::deleteWirelessStack && information.firmwareUpgradeServicesUpgradePending)
             Fail();
         else if (runningFirmware == RunningFirmware::firmwareUpgradeServices)
@@ -282,7 +278,6 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::IssueCommand()
     {
-        // Where the upgrade services never ran before, they report an error until the device resets once
         if (!journal.ResetForFirstCommandDone() && firmwareUpgradeServices.GetStatus().state == FirmwareUpgradeServices::State::error)
         {
             journal.Append(CoprocessorUpgradeJournalWb::Mark::resetForFirstCommand, 0, [this]()
@@ -300,8 +295,6 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::SendCommand()
     {
-        // The command status is not used: the upgrade services restart during a command and report false errors.
-        // Confirm() reads the result from the information table.
         switch (CurrentStep().action)
         {
             case UpgradeAction::installFirmwareUpgradeServices:
@@ -312,7 +305,6 @@ namespace hal
                 firmwareUpgradeServices.DeleteWirelessStack();
                 break;
             case UpgradeAction::startWirelessStack:
-                // No state polls after a start: a state request runs the upgrade services again
                 firmwareUpgradeServices.StartWirelessStack();
                 commandTimer.Start(config.timing.commandTimeout, [this]()
                     {
@@ -349,7 +341,6 @@ namespace hal
             return;
         }
 
-        // An error before the command was seen busy may be false: the upgrade services restart during a command
         if (!busySeen && ++idlePolls < config.timing.idlePollsBeforeDone)
             return;
 

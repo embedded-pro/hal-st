@@ -35,7 +35,6 @@ namespace hal::test
             AppendWord(image, word);
     }
 
-    // memorySize: SRAM2b | SRAM2a | footer type | flash; info1: NVM sections in bits 8 to 15
     inline std::vector<uint8_t> MakeImage(uint32_t magic, uint32_t version, std::size_t bodySize, uint32_t memorySize = 0x0f0aff20, uint32_t info1 = 0)
     {
         std::vector<uint8_t> image;
@@ -81,8 +80,6 @@ namespace hal::test
         std::vector<uint8_t> seen;
     };
 
-    // Models the coprocessor as the bench showed it: it resets the device during commands and reports false errors.
-    // It installs the image it finds directly below the secure flash start, as the real upgrade services do.
     class FirmwareUpgradeServicesFake
         : public FirmwareUpgradeServices
     {
@@ -222,7 +219,6 @@ namespace hal::test
 
         void InstallServices(const CoprocessorImageFooter& footer)
         {
-            // Upgrade services older than 1.2.0 cannot install 2.x: the upgrade stays pending
             if (services < CoprocessorVersion{ 1, 2, 0 } && footer.version.major >= 2)
             {
                 pending = true;

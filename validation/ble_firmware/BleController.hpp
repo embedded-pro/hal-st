@@ -7,7 +7,6 @@
 
 namespace validation
 {
-    // One owner per boot for the wireless coprocessor: the BLE stack or the coprocessor upgrade
     bool ClaimWirelessCoprocessor();
 
     class BleController

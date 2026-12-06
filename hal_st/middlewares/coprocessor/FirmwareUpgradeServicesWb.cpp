@@ -33,7 +33,6 @@ namespace hal
 
         const MB_FUS_DeviceInfoTable_t& FusDeviceInfoTable()
         {
-            // The reference table address is the IPCC buffer address in words from the start of SRAM2A
             auto referenceTable = SRAM2A_BASE + (LL_FLASH_GetIPCCBufferAddr() << 2);
             return *reinterpret_cast<const MB_FUS_DeviceInfoTable_t*>(*reinterpret_cast<const uint32_t*>(referenceTable));
         }

@@ -14,7 +14,6 @@
 
 namespace hal
 {
-    // Supplied by the application: for instance a CRC or a SHA-256 against a digest it received with the image
     class CoprocessorImageIntegrity
     {
     public:
@@ -60,7 +59,6 @@ namespace hal
         void CopyTo(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool success)>& onDone);
 
     private:
-        // The magic is in the last doubleword: flash programs doublewords in order, so a torn descriptor has no magic
         struct Descriptor
         {
             uint32_t size;

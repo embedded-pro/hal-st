@@ -35,7 +35,6 @@ namespace hal
             CoprocessorInformation information;
         };
 
-        // Offsets in the internal flash, end excluded
         struct Region
         {
             uint32_t start = 0;
@@ -54,7 +53,6 @@ namespace hal
             static constexpr uint8_t otherArea = 0xff;
 
             Area area = Area::journal;
-            // Index in the application regions, or otherArea when the area overlaps another upgrade area
             uint8_t region = otherArea;
         };
 

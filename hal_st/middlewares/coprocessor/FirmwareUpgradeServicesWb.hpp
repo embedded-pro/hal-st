@@ -27,9 +27,7 @@ namespace hal
         CoprocessorVersion firmwareUpgradeServices;
         std::optional<CoprocessorVersion> wirelessStack;
         uint8_t wirelessStackType = 0;
-        // Offset in the internal flash
         uint32_t secureFlashStart = 0;
-        // Only reported while the firmware upgrade services run
         std::optional<uint8_t> lastFirmwareUpgradeServicesState;
         bool firmwareUpgradeServicesUpgradePending = false;
     };

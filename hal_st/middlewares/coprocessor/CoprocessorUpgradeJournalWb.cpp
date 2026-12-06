@@ -161,7 +161,6 @@ namespace hal
 
             nextRecordAddress += sizeof(Record);
 
-            // A power loss while a record is written leaves it torn. Its action never started: skip it, it cannot be written again.
             if (entry.magic != recordMagic)
                 continue;
 

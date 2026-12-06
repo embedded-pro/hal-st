@@ -11,11 +11,9 @@ namespace hal
         constexpr uint32_t stSignatureMagic = 0xd3a12c5e;
         constexpr uint32_t customerSignatureMagic = 0xe2b51d4a;
         constexpr uint8_t footerTypeWithNvmSection = 0x02;
-        // Upgrade services 1.2.0 carry this version so that every earlier version accepts them
         constexpr uint32_t anyVersion = 0xffffffff;
         constexpr std::size_t maxSignatures = 2;
 
-        // Footer words, counted back from the end of the footer
         constexpr std::size_t magicWord = 1;
         constexpr std::size_t versionWord = 2;
         constexpr std::size_t memorySizeWord = 3;
@@ -32,7 +30,6 @@ namespace hal
             return magic == stSignatureMagic || magic == customerSignatureMagic;
         }
 
-        // Returns the end of the image body footer, or 0 when the signature footers do not chain
         std::size_t SkipSignatures(infra::ConstByteRange trailer)
         {
             std::size_t end = trailer.size();

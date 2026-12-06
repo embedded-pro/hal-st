@@ -9,7 +9,6 @@
 
 namespace hal
 {
-    // Append-only: internal flash programs each doubleword once between erases, so each record is one doubleword
     class CoprocessorUpgradeJournalWb
     {
     public:

@@ -1,4 +1,3 @@
-# Host-buildable, so that the upgrade logic has unit tests
 add_library(hal_st.wireless_coprocessor_upgrade STATIC)
 emil_build_for(hal_st.wireless_coprocessor_upgrade
     HOST All
