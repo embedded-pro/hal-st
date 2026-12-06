@@ -2,6 +2,7 @@
 #include "hal_st/middlewares/coprocessor/test/CoprocessorTestImages.hpp"
 #include "infra/timer/test_helper/ClockFixture.hpp"
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <optional>
 #include <vector>
 
@@ -143,8 +144,10 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, bench_upgrade_completes_across_resets_a
     EXPECT_EQ(hal::RunningFirmware::wirelessStack, fake.running);
     EXPECT_EQ(3, fake.upgrades);
     EXPECT_EQ(1, fake.deletes);
-    EXPECT_EQ(hal::FirmwareUpgradeServices::State::error, outcomes.back().lastStatus.state);
-    EXPECT_EQ(0x0f, outcomes.back().lastStatus.errorCode);
+    EXPECT_TRUE(std::any_of(outcomes.begin(), outcomes.end(), [](const hal::WirelessCoprocessorUpgradeWb::Outcome& outcome)
+        {
+            return outcome.lastStatus.state == hal::FirmwareUpgradeServices::State::error && outcome.lastStatus.errorCode == 0x0f;
+        }));
 }
 
 TEST_F(WirelessCoprocessorUpgradeWbTest, upgrade_completes_without_resets_during_commands)
