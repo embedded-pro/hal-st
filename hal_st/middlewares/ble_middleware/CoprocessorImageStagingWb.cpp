@@ -244,7 +244,7 @@ namespace hal
                     return;
                 }
 
-                descriptor = Descriptor{ descriptorMagic, size, crc.Result(), erasedWord };
+                descriptor = Descriptor{ size, crc.Result(), erasedWord, descriptorMagic };
                 flash.WriteBuffer(infra::MakeByteRange(descriptor), SlotStart(slot), [this]()
                     {
                         staged.push_back({ slot, size, check.footer });
@@ -270,9 +270,32 @@ namespace hal
         flash.ReadBuffer(infra::MakeByteRange(descriptor), SlotStart(slot), [this]()
             {
                 if (descriptor.magic == descriptorMagic && descriptor.size != 0 && descriptor.size <= Capacity(scanSlot))
-                    ScanTrailer();
+                {
+                    crc.Reset();
+                    ScanVerify(0);
+                }
                 else
                     ScanSlot(scanSlot + 1);
+            });
+    }
+
+    void CoprocessorImageStagingWb::ScanVerify(uint32_t offset)
+    {
+        if (offset == descriptor.size)
+        {
+            if (crc.Result() == descriptor.crc)
+                ScanTrailer();
+            else
+                ScanSlot(scanSlot + 1);
+            return;
+        }
+
+        progress = offset;
+        chunk = infra::Head(infra::MakeByteRange(buffer), std::min<std::size_t>(buffer.size(), descriptor.size - offset));
+        flash.ReadBuffer(chunk, ImageStart(scanSlot) + offset, [this]()
+            {
+                crc.Update(chunk);
+                ScanVerify(progress + static_cast<uint32_t>(chunk.size()));
             });
     }
 

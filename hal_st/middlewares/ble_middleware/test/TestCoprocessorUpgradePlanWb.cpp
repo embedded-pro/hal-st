@@ -110,7 +110,7 @@ TEST_F(CoprocessorUpgradePlanWbTest, refuses_stack_that_needs_services_2)
 
 TEST_F(CoprocessorUpgradePlanWbTest, legacy_stack_installs_over_services_1)
 {
-    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 13, 0 }, 100000);
+    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 18, 0 }, 100000);
 
     auto plan = Plan();
 
@@ -123,6 +123,14 @@ TEST_F(CoprocessorUpgradePlanWbTest, skips_images_already_running)
     information.firmwareUpgradeServices = { 2, 2, 0 };
     information.wirelessStack = hal::CoprocessorVersion{ 1, 24, 0 };
     StageBenchImages();
+
+    EXPECT_EQ(hal::PlanRefusal::nothingToDo, Plan().refusal);
+}
+
+TEST_F(CoprocessorUpgradePlanWbTest, older_stack_is_not_installed)
+{
+    information.firmwareUpgradeServices = { 2, 2, 0 };
+    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 16, 0 }, 100000, true);
 
     EXPECT_EQ(hal::PlanRefusal::nothingToDo, Plan().refusal);
 }

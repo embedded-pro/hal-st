@@ -74,7 +74,7 @@ namespace hal
             {
                 auto newest = Newest(images, CoprocessorImageType::wirelessStack);
 
-                if (newest == nullptr || newest->footer.version == information.wirelessStack)
+                if (newest == nullptr || (information.wirelessStack && newest->footer.version <= *information.wirelessStack))
                 {
                     if (information.wirelessStack && (!plan.steps.empty() || information.runningFirmware == RunningFirmware::firmwareUpgradeServices))
                         plan.steps.push_back({ UpgradeAction::startWirelessStack, 0, *information.wirelessStack });

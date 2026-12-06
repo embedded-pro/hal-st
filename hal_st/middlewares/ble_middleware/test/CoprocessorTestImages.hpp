@@ -120,6 +120,11 @@ namespace hal::test
             ++statusRequests;
             if (errorUntilReset)
                 return { State::error, 0x0f };
+            if (errorPolls != 0)
+            {
+                --errorPolls;
+                return { State::error, 0x0f };
+            }
             if (busyPolls != 0)
             {
                 --busyPolls;
@@ -138,6 +143,7 @@ namespace hal::test
                 Install(*image);
             busyPolls = 2;
             busyState = State::wirelessStackUpgradeOngoing;
+            errorPolls = errorPollsAfterCommand;
             resetRequested = resetDuringCommand;
             return !falseError;
         }
@@ -256,6 +262,8 @@ namespace hal::test
         bool errorUntilReset = false;
         bool hangPending = false;
         uint8_t busyPolls = 0;
+        uint8_t errorPolls = 0;
+        uint8_t errorPollsAfterCommand = 0;
         State busyState = State::idle;
 
         int statusRequests = 0;

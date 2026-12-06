@@ -1,3 +1,11 @@
+---
+title: "STM32WB55 wireless coprocessor upgrade"
+type: architecture
+status: approved
+version: 2.0.0
+date: 2026-12-06
+---
+
 # STM32WB55 Wireless Coprocessor Upgrade
 
 STM32CubeProgrammer upgrades the firmware of CPU2, the wireless stack and the firmware upgrade services (FUS),
@@ -98,12 +106,15 @@ To upgrade:
 
 - **Result check.** FUS restarts during a command and its status is not reliable: on the bench each FUS upgrade reported
   `FUS_STATE_ERR_UNKNOWN` and still succeeded. The component confirms each step from the device information table only.
+  An error before FUS was seen busy does not end the poll.
   A step that the table already shows as done is not repeated after a reset.
+- **Torn writes.** A journal record or a staging descriptor torn by a power loss is ignored. A staged image whose checksum
+  changed in flash is not staged after a reset.
 - **Retries.** A step that the table does not confirm is retried `Config::maxRetries` times; an install copies the image again.
   Then the outcome is `stepFailed` for that step, and the journal is erased.
 - **Pending FUS upgrade.** With `LastFusActiveState` in 0x20 to 0x2F, FUS refuses `FW_DELETE`. The plan installs a newer FUS
   first, and refuses the plan without one. The component never sends a delete while the table shows the pending upgrade.
-- **Power cycle.** A command busy for longer than `Config::commandTimeout`, or no ready event within `Config::readyTimeout`
+- **Power cycle.** A command busy for longer than `Config::timing.commandTimeout`, or no ready event within `Config::timing.readyTimeout`
   after a reset while a plan runs, gives `powerCycleRequired`. Software cannot recover this state. The journal stays;
   after the power cycle, `Resume()` continues the plan.
 - **FUS that never ran.** It reports an error state until the device resets once. As ST's BLE_Ota application does,
@@ -114,7 +125,7 @@ To upgrade:
 
 - An SHCI command blocks the event loop until CPU2 answers it. A CPU2 that never answers blocks until the watchdog resets the device.
 - FUS verifies the image signature itself. ST's images are encrypted and signed, and are installed as delivered.
-- The image footer gives no stack type. The plan compares stack versions only.
+- The image footer gives no stack type. The plan compares stack versions only, and installs only a newer stack.
 - After a delete, the install address depends on the new SFSA. The component checks it again before the copy.
 - STM32CubeProgrammer FUS commands write their operator to CPU1 sectors 0 and 1, so the application must be flashed again after them.
   This component writes only the journal sector, the install area and the staging slots.

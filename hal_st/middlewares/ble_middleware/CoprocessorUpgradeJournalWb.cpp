@@ -134,37 +134,46 @@ namespace hal
         auto batch = infra::Head(infra::MakeByteRange(records), recordsPerRead * sizeof(Record));
         flash.ReadBuffer(batch, nextRecordAddress, [this]()
             {
-                for (std::size_t i = 0; i != recordsPerRead; ++i)
+                switch (ApplyBatch())
                 {
-                    const auto& entry = records[i];
-
-                    if (Erased(infra::MakeByteRange(entry)))
-                    {
+                    case BatchResult::more:
+                        ReadNextRecords();
+                        break;
+                    case BatchResult::end:
                         onRead();
-                        return;
-                    }
-
-                    if (!Apply(entry))
-                    {
+                        break;
+                    case BatchResult::corrupt:
                         Erase([this]()
                             {
                                 onRead();
                             });
-                        return;
-                    }
-
-                    nextRecordAddress += sizeof(Record);
+                        break;
                 }
-
-                ReadNextRecords();
             });
+    }
+
+    CoprocessorUpgradeJournalWb::BatchResult CoprocessorUpgradeJournalWb::ApplyBatch()
+    {
+        for (const auto& entry : records)
+        {
+            if (Erased(infra::MakeByteRange(entry)))
+                return BatchResult::end;
+
+            nextRecordAddress += sizeof(Record);
+
+            // A power loss while a record is written leaves it torn. Its action never started: skip it, it cannot be written again.
+            if (entry.magic != recordMagic)
+                continue;
+
+            if (!Apply(entry))
+                return BatchResult::corrupt;
+        }
+
+        return BatchResult::more;
     }
 
     bool CoprocessorUpgradeJournalWb::Apply(const Record& entry)
     {
-        if (entry.magic != recordMagic)
-            return false;
-
         if (entry.kind == static_cast<uint8_t>(Kind::planStep))
         {
             if (active || entry.step != plan.steps.size() || plan.steps.full())
@@ -179,7 +188,7 @@ namespace hal
             return active;
         }
 
-        if (!active || entry.step != currentStep || entry.kind == static_cast<uint8_t>(Mark::none) || entry.kind > static_cast<uint8_t>(Mark::failed))
+        if (!active || entry.step != currentStep || entry.kind == static_cast<uint8_t>(Mark::none) || entry.kind > static_cast<uint8_t>(Mark::done))
             return false;
 
         ApplyMark(static_cast<Mark>(entry.kind), entry.value);

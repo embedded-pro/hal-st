@@ -2,20 +2,16 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.2.0
+version: 0.3.0
 date: 2026-12-06
 ---
 
 # Wireless coprocessor upgrade
 
-Upgrades all coprocessor firmware from the application, without an external programmer:
-the upgrade services firmware (here: *upgrade services*) and the radio stack.
-The result matches the vendor programmer procedure (AN5185 [1]).
-Issue: [#158](https://github.com/embedded-pro/hal-st/issues/158).
-Usage, version matrix and class names: [usage document](../../hal_st/middlewares/ble_middleware/STM32WB55_Wireless_Coprocessor_Upgrade.md).
-
 ## Responsibilities
 
+- Upgrade all coprocessor firmware from the application, without an external programmer: the upgrade services
+  firmware (here: *upgrade services*) and the radio stack. The result matches the vendor programmer procedure.
 - Report the running versions from the coprocessor information table: upgrade services version, radio stack version and type,
   secure flash start, last upgrade services state.
 - Check each received image before it is used: size, footer (type and version), and an integrity check that the application supplies.
@@ -25,6 +21,9 @@ Usage, version matrix and class names: [usage document](../../hal_st/middlewares
 - Confirm each step from the information table, not from the command status.
 - Detect a pending upgrade services upgrade and an interrupted install, and recover from them.
 - Check the flash layout: report when the journal, install area or staging area overlaps the application or its data.
+
+Issue: [#158](https://github.com/embedded-pro/hal-st/issues/158).
+Target, vendor procedure, version matrix and use: [usage document](../../hal_st/middlewares/ble_middleware/STM32WB55_Wireless_Coprocessor_Upgrade.md).
 
 ## Context
 
@@ -81,8 +80,8 @@ At the end of staging, the component reads the staged image back and checks:
    for the stack format with pairing data migration, the size of the NVM section.
 4. The image footer has a known magic: upgrade services, legacy stack or stack with pairing data migration.
 
-Upgrade services 1.2.0 carry the version 0xFFFFFFFF in their footer, so that each earlier version installs them.
-The component reads this value as 1.2.0.
+The intermediate upgrade services version carries an all-ones version in its footer, so that each earlier version installs it.
+The component reads this value as that intermediate version.
 
 Only then does the component write the slot descriptor. A slot without a valid descriptor holds no image.
 The coprocessor verifies the vendor signature itself. The component does not decode, change or bypass the signature.
@@ -92,23 +91,27 @@ The coprocessor verifies the vendor signature itself. The component does not dec
 Inputs: the version report and the staged images. The rules, in order:
 
 1. Take the newest staged upgrade services image. If it is not newer than the running version, add no upgrade services step.
-2. Running upgrade services below 1.2.0 and a 2.x target: add a 1.2.0 step first. No 1.2.0 image staged: refuse (`intermediateMissing`).
-3. Pending upgrade services upgrade and no newer upgrade services image: refuse (`pendingUpgradeWithoutImage`).
+2. The running upgrade services are older than the intermediate version, and the target is a later major version:
+   add an intermediate step first. No intermediate image staged: refuse (intermediate missing).
+3. Pending upgrade services upgrade and no newer upgrade services image: refuse (pending upgrade without image).
    With an image, rules 1 and 2 repeat the upgrade before any delete.
-4. Take the newest staged stack image. Same version as the running stack: add no stack steps.
-5. Stack image with pairing data migration and a final upgrade services version below 2.0: refuse (`stackNeedsNewerServices`).
+4. Take the newest staged stack image. Not newer than the running stack: add no stack steps. The plan never downgrades.
+5. Stack image with pairing data migration, and final upgrade services that cannot install that format: refuse (stack needs newer services).
 6. A stack is installed and the stack image does not fit below it: add a delete step before the install.
 7. After an install, add a start step. With no install, add a start step when other steps exist or the upgrade services run.
-8. An install area below the lowest allowed address: refuse (`doesNotFit`). An area that overlaps: refuse (`layoutOverlap`).
-9. No step: refuse (`nothingToDo`).
+8. An install area below the lowest allowed address: refuse (does not fit). An area that overlaps: refuse (layout overlap).
+9. No step: refuse (nothing to do).
+
+The version numbers of the intermediate version and of the pairing data migration format are in the usage document.
 
 Step order: upgrade services steps, oldest version first; then delete stack; then install stack; then start stack.
 
-Example: running 1.1.1 with stack 1.17.0, staged 1.2.0, 2.2.0 and stack 1.24.0, with no room below the old stack, gives
-`install 1.2.0 → install 2.2.0 → delete stack → install stack 1.24.0 → start stack`.
+Example: old upgrade services and an old stack, with the intermediate and the newest upgrade services and a new stack staged,
+and no room below the old stack, give
+`install intermediate → install newest → delete stack → install stack → start stack`.
 
-The install address follows AN5185 section 2.1: the end of the image is directly below the secure flash start.
-Below the image, the stack reserves its NVM section (pairing data migration format) or, under upgrade services 1.x, one sector.
+The install address follows the vendor procedure: the end of the image is directly below the secure flash start.
+Below the image, the stack reserves its NVM section (pairing data migration format) or, under older upgrade services, one sector.
 
 ### Step
 
@@ -122,6 +125,8 @@ stateDiagram-v2
     copied --> requested : radio stack runs
     copied --> issued : upgrade services run
     requested --> issued : upgrade services run after the reset
+    requested --> reset : upgrade services report an error and never ran before
+    reset --> issued : after the device reset
     issued --> confirming : idle after busy, idle polls reached, or reset
     confirming --> done : information table shows the expected result
     confirming --> retry : table shows the old state
@@ -137,6 +142,8 @@ stateDiagram-v2
 - *requested*: the radio stack runs. The component asks the coprocessor to start the upgrade services. The device resets.
 - *issued*: the command status is not used. The upgrade services restart during a command and report false errors.
   Where the upgrade services never ran before, they report an error until one device reset. The component resets once first.
+- Polling: an error before the command was seen busy counts as idle, because it may be false. The poll ends after the command
+  was seen busy, or after a number of idle or error polls.
 - *confirming*: the expected result per step:
 
 | Step                     | Confirmed when the information table shows                           |
@@ -156,15 +163,16 @@ appends one record. On *Resume*, the component reads the last record of the curr
 |-------------------------------|----------------------------------------------------------------------------|
 | no active plan                | Report idle.                                                               |
 | none, copying, retry          | Start the step again.                                                      |
-| copied                        | Request the upgrade services or send the command.                          |
+| copied, reset                 | Request the upgrade services or send the command.                          |
 | requested                     | Upgrade services run: send the command. Radio stack runs: retry the step.  |
 | issued                        | Upgrade services run: poll, then confirm. Radio stack runs: confirm.       |
 | all steps done                | Erase the journal and report the plan done.                                |
 
 Retries per step are limited (configurable, default 2). A failed step erases the journal; the outcome names the step.
-A corrupt record erases the journal.
+A record torn by a power loss is skipped: its action never started, and the step continues from the record before it.
+A complete record that does not fit the plan erases the journal.
 
-The component reports `powerCycleRequired` and keeps the journal when:
+The component reports "power cycle required" and keeps the journal when:
 
 - a command stays busy longer than the command timeout, or
 - the coprocessor reports no ready event within the ready timeout after a reset, while a plan is active.
@@ -191,16 +199,12 @@ Before each copy, the component checks the install address again, because a dele
 ## Constraints & Limitations
 
 - A coprocessor command blocks the event loop until the coprocessor answers it. A coprocessor that never answers blocks until
-  the watchdog resets the device; the ready timeout then reports `powerCycleRequired`. Long operations are polled with a timer.
-- The footer layout and magic values come from AN5185 section 6.4. A new format needs a change of the component.
+  the watchdog resets the device; the ready timeout then reports "power cycle required". Long operations are polled with a timer.
+- The footer layout and magic values come from the vendor image format. A new format needs a change of the component.
 - The image footer gives no stack type. The plan compares the stack version only.
+- A slot descriptor written partly by a power loss has no valid marker: the slot holds no image. Each scan checks the image checksum.
 - The install area is below the secure flash start. With a stack installed, a large stack image fits only after a delete.
   The install area after a delete is known only after the delete; the copy checks it.
 - A power loss during the upgrade services self-update can leave the coprocessor unresponsive until a power cycle (bench finding, issue #158).
 - The vendor programmer writes to the first application sectors during its own upgrade commands. This component writes only
   the journal, the install area and the staging slots.
-
-## References
-
-[1] AN5185, ST firmware upgrade services for STM32WB Series.
-[2] STM32CubeWB v1.24.0 release notes, "Firmware Upgrade Services Binary Table".

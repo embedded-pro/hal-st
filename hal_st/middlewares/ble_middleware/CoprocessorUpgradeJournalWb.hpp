@@ -22,8 +22,7 @@ namespace hal
             resetForFirstCommand,
             issued,
             retry,
-            done,
-            failed
+            done
         };
 
         CoprocessorUpgradeJournalWb(hal::Flash& flash, uint32_t sector);
@@ -64,7 +63,15 @@ namespace hal
         static_assert(UpgradePlan::maxSteps + 1 <= recordsPerRead);
 
         void Clear();
+        enum class BatchResult : uint8_t
+        {
+            more,
+            end,
+            corrupt
+        };
+
         void ReadNextRecords();
+        BatchResult ApplyBatch();
         bool Apply(const Record& record);
         void ApplyMark(Mark mark, uint32_t value);
         static uint32_t Encode(const UpgradeStep& step);

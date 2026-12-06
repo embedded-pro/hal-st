@@ -111,6 +111,24 @@ TEST_F(CoprocessorImageStagingWbTest, interrupted_staging_is_not_staged)
     EXPECT_TRUE(staging->Staged().empty());
 }
 
+TEST_F(CoprocessorImageStagingWbTest, torn_descriptor_is_not_staged)
+{
+    Stage(0, hal::test::MakeStackImage(1, 24, 0));
+    std::fill(flash.sectors[0].begin() + 8, flash.sectors[0].begin() + 16, 0xff);
+    Reboot();
+
+    EXPECT_TRUE(staging->Staged().empty());
+}
+
+TEST_F(CoprocessorImageStagingWbTest, image_changed_in_flash_is_not_staged_after_a_reset)
+{
+    Stage(0, hal::test::MakeStackImage(1, 24, 0));
+    flash.sectors[0][100] ^= 0x01;
+    Reboot();
+
+    EXPECT_TRUE(staging->Staged().empty());
+}
+
 TEST_F(CoprocessorImageStagingWbTest, restaging_a_slot_replaces_its_image)
 {
     Stage(0, hal::test::MakeStackImage(1, 23, 0));

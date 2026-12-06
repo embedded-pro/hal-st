@@ -60,12 +60,13 @@ namespace hal
         void CopyTo(uint8_t slot, hal::Flash& target, uint32_t address, const infra::Function<void(bool success)>& onDone);
 
     private:
+        // The magic is in the last doubleword: flash programs doublewords in order, so a torn descriptor has no magic
         struct Descriptor
         {
-            uint32_t magic;
             uint32_t size;
             uint32_t crc;
             uint32_t reserved;
+            uint32_t magic;
         };
 
         void WriteTail(const infra::Function<void()>& onDone);
@@ -77,6 +78,7 @@ namespace hal
         void ReportCheck(CoprocessorImageCheck check);
 
         void ScanSlot(uint8_t slot);
+        void ScanVerify(uint32_t offset);
         void ScanTrailer();
 
         void CopyChunk(uint32_t offset);

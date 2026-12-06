@@ -30,11 +30,15 @@ namespace hal
         really_assert(journalSector + 1 < flash.NumberOfSectors());
 
         // The coprocessor never reporting ready while a plan runs means it hangs until a power cycle
-        readyTimer.Start(config.readyTimeout, [this]()
+        readyTimer.Start(config.timing.readyTimeout, [this]()
             {
+                readingAfterReadyTimeout = true;
                 journal.Read([this]()
                     {
-                        if (journal.Active())
+                        readingAfterReadyTimeout = false;
+                        if (resumePending)
+                            ContinueResume();
+                        else if (journal.Active())
                             PowerCycleRequired();
                     });
             });
@@ -49,6 +53,16 @@ namespace hal
         this->runningFirmware = runningFirmware;
         information = firmwareUpgradeServices.ReadInformation();
 
+        // The journal read of the ready timeout is in progress: continue when it ends
+        if (readingAfterReadyTimeout)
+            resumePending = true;
+        else
+            ContinueResume();
+    }
+
+    void WirelessCoprocessorUpgradeWb::ContinueResume()
+    {
+        resumePending = false;
         staging.Scan([this]()
             {
                 journal.Read([this]()
@@ -96,7 +110,7 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::Start(const UpgradePlan& plan)
     {
-        really_assert(plan.refusal == PlanRefusal::none);
+        really_assert(plan.refusal == PlanRefusal::none && !journal.Active());
 
         journal.Commit(plan, [this]()
             {
@@ -170,9 +184,6 @@ namespace hal
                 else
                     Confirm();
                 break;
-            case CoprocessorUpgradeJournalWb::Mark::failed:
-                Fail();
-                break;
             default:
                 BeginStep();
                 break;
@@ -194,18 +205,8 @@ namespace hal
 
     void WirelessCoprocessorUpgradeWb::Install(const UpgradeStep& step)
     {
-        auto staged = staging.Staged();
-        auto image = std::find_if(staged.begin(), staged.end(), [&step](const StagedCoprocessorImage& image)
-            {
-                return image.slot == step.slot && image.footer.version == step.target;
-            });
-
-        auto address = image != staged.end() ? CoprocessorInstallAddress(*image, information.secureFlashStart, information.firmwareUpgradeServices, Limits()) : std::nullopt;
-        Overlaps overlaps;
-        if (address)
-            AddOverlaps(overlaps, Area::installArea, Region{ *address, *address + image->size });
-
-        if (!address || !overlaps.empty())
+        auto address = InstallAddress(step);
+        if (!address)
         {
             Fail();
             return;
@@ -224,6 +225,41 @@ namespace hal
                             Retry();
                     });
             });
+    }
+
+    // Checked again before each copy: a delete moves the secure flash start, and with it the install area
+    std::optional<uint32_t> WirelessCoprocessorUpgradeWb::InstallAddress(const UpgradeStep& step) const
+    {
+        auto staged = staging.Staged();
+        auto image = std::find_if(staged.begin(), staged.end(), [&step](const StagedCoprocessorImage& image)
+            {
+                return image.slot == step.slot && image.footer.version == step.target;
+            });
+
+        if (image == staged.end())
+            return std::nullopt;
+
+        auto address = CoprocessorInstallAddress(*image, information.secureFlashStart, information.firmwareUpgradeServices, Limits());
+        if (!address || !AreaFree(Region{ *address, *address + image->size }))
+            return std::nullopt;
+
+        return address;
+    }
+
+    bool WirelessCoprocessorUpgradeWb::AreaFree(Region area) const
+    {
+        Overlaps overlaps;
+        AddOverlaps(overlaps, Area::installArea, area);
+
+        if (Intersect(area, Region{ journal.Start(), journal.End() }))
+            return false;
+
+        if (&staging.Flash() == &flash)
+            for (uint8_t slot = 0; slot != staging.NumberOfSlots(); ++slot)
+                if (Intersect(area, Region{ staging.SlotStart(slot), staging.SlotEnd(slot) }))
+                    return false;
+
+        return overlaps.empty();
     }
 
     void WirelessCoprocessorUpgradeWb::Issue()
@@ -278,7 +314,7 @@ namespace hal
             case UpgradeAction::startWirelessStack:
                 // No state polls after a start: a state request runs the upgrade services again
                 firmwareUpgradeServices.StartWirelessStack();
-                commandTimer.Start(config.commandTimeout, [this]()
+                commandTimer.Start(config.timing.commandTimeout, [this]()
                     {
                         Confirm();
                     });
@@ -292,12 +328,12 @@ namespace hal
     {
         busySeen = false;
         idlePolls = 0;
-        commandTimer.Start(config.commandTimeout, [this]()
+        commandTimer.Start(config.timing.commandTimeout, [this]()
             {
                 pollTimer.Cancel();
                 PowerCycleRequired();
             });
-        pollTimer.Start(config.statusPollInterval, [this]()
+        pollTimer.Start(config.timing.statusPollInterval, [this]()
             {
                 Poll();
             });
@@ -313,7 +349,8 @@ namespace hal
             return;
         }
 
-        if (status.state == FirmwareUpgradeServices::State::idle && !busySeen && ++idlePolls < config.idlePollsBeforeDone)
+        // An error before the command was seen busy may be false: the upgrade services restart during a command
+        if (!busySeen && ++idlePolls < config.timing.idlePollsBeforeDone)
             return;
 
         pollTimer.Cancel();

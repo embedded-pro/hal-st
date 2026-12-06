@@ -103,10 +103,27 @@ TEST_F(CoprocessorUpgradeJournalWbTest, plan_without_commit_record_is_not_active
     EXPECT_FALSE(journal->Active());
 }
 
-TEST_F(CoprocessorUpgradeJournalWbTest, corrupt_record_erases_the_journal)
+TEST_F(CoprocessorUpgradeJournalWbTest, torn_record_ends_the_journal_and_is_skipped)
 {
     Commit();
-    flash.sectors[1][4 * sizeof(uint64_t)] = 0x00;
+    Append(Mark::copying, 0x5a000);
+    flash.sectors[1][5 * sizeof(uint64_t)] = 0x00;
+    Reboot();
+
+    ASSERT_TRUE(journal->Active());
+    EXPECT_EQ(Mark::copying, journal->LastMark());
+
+    Append(Mark::copied);
+    Reboot();
+
+    EXPECT_EQ(Mark::copied, journal->LastMark());
+}
+
+TEST_F(CoprocessorUpgradeJournalWbTest, record_for_another_step_erases_the_journal)
+{
+    Commit();
+    Append(Mark::copying);
+    flash.sectors[1][4 * sizeof(uint64_t) + 3] = 0x02;
     Reboot();
 
     EXPECT_FALSE(journal->Active());

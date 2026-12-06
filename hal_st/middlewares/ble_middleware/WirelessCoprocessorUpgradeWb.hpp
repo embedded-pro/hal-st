@@ -11,6 +11,7 @@
 #include "infra/util/MemoryRange.hpp"
 #include <chrono>
 #include <cstdint>
+#include <optional>
 
 namespace hal
 {
@@ -59,15 +60,20 @@ namespace hal
 
         using Overlaps = infra::BoundedVector<Overlap>::WithMaxSize<8>;
 
+        struct Timing
+        {
+            infra::Duration statusPollInterval = std::chrono::milliseconds(100);
+            uint8_t idlePollsBeforeDone = 10;
+            infra::Duration commandTimeout = std::chrono::seconds(60);
+            infra::Duration readyTimeout = std::chrono::seconds(10);
+        };
+
         struct Config
         {
             constexpr Config()
             {}
 
-            infra::Duration statusPollInterval = std::chrono::milliseconds(100);
-            uint8_t idlePollsBeforeDone = 10;
-            infra::Duration commandTimeout = std::chrono::seconds(60);
-            infra::Duration readyTimeout = std::chrono::seconds(10);
+            Timing timing;
             uint8_t maxRetries = 2;
         };
 
@@ -86,10 +92,13 @@ namespace hal
         void AddOverlaps(Overlaps& overlaps, Area area, Region region) const;
         std::optional<Region> InstallArea() const;
 
+        void ContinueResume();
         void Continue();
         void ContinueStep();
         void BeginStep();
         void Install(const UpgradeStep& step);
+        std::optional<uint32_t> InstallAddress(const UpgradeStep& step) const;
+        bool AreaFree(Region area) const;
         void Issue();
         void IssueCommand();
         void SendCommand();
@@ -119,6 +128,8 @@ namespace hal
         infra::TimerSingleShot readyTimer;
         infra::TimerRepeating pollTimer;
         infra::TimerSingleShot commandTimer;
+        bool readingAfterReadyTimeout = false;
+        bool resumePending = false;
         bool busySeen = false;
         uint8_t idlePolls = 0;
     };

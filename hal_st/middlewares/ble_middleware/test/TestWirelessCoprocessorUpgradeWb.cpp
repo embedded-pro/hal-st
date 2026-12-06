@@ -140,6 +140,18 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, upgrade_completes_without_resets_during
     EXPECT_EQ((hal::CoprocessorVersion{ 1, 24, 0 }), fake.stack);
 }
 
+TEST_F(WirelessCoprocessorUpgradeWbTest, false_error_before_busy_does_not_end_the_command)
+{
+    fake.resetDuringCommand = false;
+    fake.errorPollsAfterCommand = 3;
+    StageBenchImages();
+
+    StartPlan(upgrade->MakePlan());
+
+    EXPECT_EQ(Result::planDone, outcomes.back().result);
+    EXPECT_EQ(3, fake.upgrades);
+}
+
 TEST_F(WirelessCoprocessorUpgradeWbTest, pending_services_upgrade_is_finished_before_the_delete)
 {
     fake.running = hal::RunningFirmware::firmwareUpgradeServices;
