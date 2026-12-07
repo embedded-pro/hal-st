@@ -42,28 +42,28 @@ flowchart LR
 
 ### Provided
 
-| Operation            | Behaviour                                                                                                     |
-|----------------------|---------------------------------------------------------------------------------------------------------------|
-| Version report       | Returns the information table fields listed in *Responsibilities*. Synchronous: a read of shared memory.      |
-| Layout check         | Returns each overlap between the upgrade areas and the application regions. Synchronous.                      |
-| Stage image          | Begin, write chunks, end. End runs the image check and returns the image type, version and pass/fail.        |
-| Make plan            | From the report and the staged images. Returns the ordered steps or a refusal reason. No flash write.         |
-| Start plan           | Writes the plan to the journal and runs it. Each step end and the plan end go to the outcome callback.        |
-| Resume               | The application calls it once after each reset, when the coprocessor reports which firmware runs.            |
+| Operation      | Behaviour                                                                                                |
+|----------------|----------------------------------------------------------------------------------------------------------|
+| Version report | Returns the information table fields listed in *Responsibilities*. Synchronous: a read of shared memory. |
+| Layout check   | Returns each overlap between the upgrade areas and the application regions. Synchronous.                 |
+| Stage image    | Begin, write chunks, end. End runs the image check and returns the image type, version and pass/fail.    |
+| Make plan      | From the report and the staged images. Returns the ordered steps or a refusal reason. No flash write.    |
+| Start plan     | Writes the plan to the journal and runs it. Each step end and the plan end go to the outcome callback.   |
+| Resume         | The application calls it once after each reset, when the coprocessor reports which firmware runs.        |
 
 All operations that touch flash or the coprocessor are asynchronous and complete on the event loop.
 
 ### Required
 
-| Interface                | Use                                                                                                    |
-|--------------------------|--------------------------------------------------------------------------------------------------------|
+| Interface                | Use                                                                                                   |
+|--------------------------|-------------------------------------------------------------------------------------------------------|
 | Internal flash           | Journal sector and install area. Paged, one write per doubleword between erases.                      |
 | Staging flash            | Any flash: internal or external. Holds the staged images and their descriptors across resets.         |
 | Coprocessor commands     | Start upgrade services, get state, upgrade, delete stack, start stack, reset the device.              |
-| Information table reader | Upgrade services version, stack version and type, secure flash start, last upgrade services state.   |
+| Information table reader | Upgrade services version, stack version and type, secure flash start, last upgrade services state.    |
 | Integrity check          | Supplied by the application per image: fed in chunks, returns pass/fail (for example CRC or SHA-256). |
-| Application regions      | The flash ranges the application and its data use, for the layout check.                               |
-| Timer                    | Polls the coprocessor state.                                                                           |
+| Application regions      | The flash ranges the application and its data use, for the layout check.                              |
+| Timer                    | Polls the coprocessor state.                                                                          |
 
 The application owns the transport. The component never receives images itself.
 The transport clocks the integrity unit of the coprocessor before it starts the coprocessor.
@@ -174,14 +174,14 @@ The journal is one internal flash sector with append-only records of one doublew
 then one commit record. A plan without its commit record is not active. Then each transition of the current step
 appends one record. On *Resume*, the component reads the last record of the current step:
 
-| Last record                   | Action                                                                     |
-|-------------------------------|----------------------------------------------------------------------------|
-| no active plan                | Report idle.                                                               |
-| none, copying, retry          | Start the step again.                                                      |
-| copied, reset                 | Request the upgrade services or send the command.                          |
-| requested                     | Upgrade services run: send the command. Radio stack runs: retry the step.  |
-| issued                        | Upgrade services run: poll, then confirm. Radio stack runs: confirm.       |
-| all steps done                | Erase the journal and report the plan done.                                |
+| Last record          | Action                                                                    |
+|----------------------|---------------------------------------------------------------------------|
+| no active plan       | Report idle.                                                              |
+| none, copying, retry | Start the step again.                                                     |
+| copied, reset        | Request the upgrade services or send the command.                         |
+| requested            | Upgrade services run: send the command. Radio stack runs: retry the step. |
+| issued               | Upgrade services run: poll, then confirm. Radio stack runs: confirm.      |
+| all steps done       | Erase the journal and report the plan done.                               |
 
 Retries per step are limited (configurable, default 2). A failed step erases the journal; the outcome names the step.
 A record torn by a power loss is skipped: its action never started, and the step continues from the record before it.
