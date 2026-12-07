@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.11.0
+version: 0.12.0
 date: 2026-12-07
 ---
 
@@ -213,7 +213,8 @@ until the new stack runs: every image that the plan needs is in the staging flas
 
 ### Flash layout check
 
-The component computes these areas: the journal sector, the install area (from the secure flash start and the staged images),
+The component computes these areas: the journal sector, the install area (from the secure flash start and the staged images;
+a stack image goes where it is installed after the delete),
 and the staging slots when the staging flash is the internal flash. The component knows that only when the staging
 uses the same flash interface as the upgrade: internal staging through another interface is not checked. It reports each overlap with an application region,
 and each staging slot that overlaps the journal or the install area. *Make plan* refuses a plan when an area overlaps.

@@ -85,7 +85,7 @@ namespace hal
                 if (newest->footer.pairingDataMigration && services < servicesWithNvmSections)
                     return PlanRefusal::stackNeedsNewerServices;
 
-                if (!Fits(*newest, SecureFlashStartAfterDelete(), services, limits))
+                if (!Fits(*newest, SecureFlashStartForInstall(information, *newest, limits), services, limits))
                     return PlanRefusal::doesNotFit;
 
                 if (information.wirelessStack)
@@ -97,14 +97,6 @@ namespace hal
             }
 
         private:
-            uint32_t SecureFlashStartAfterDelete() const
-            {
-                if (!information.wirelessStack)
-                    return information.secureFlashStart;
-
-                return std::max(information.secureFlashStart, limits.lowestSecureFlashStartWithoutStack);
-            }
-
             bool Wanted(CoprocessorVersion stack) const
             {
                 if (!information.wirelessStack)
@@ -136,6 +128,14 @@ namespace hal
     bool SecureAreaNotReleased(const CoprocessorInformation& information, const InstallLimits& limits)
     {
         return !information.wirelessStack && information.secureFlashStart < limits.lowestSecureFlashStartWithoutStack;
+    }
+
+    uint32_t SecureFlashStartForInstall(const CoprocessorInformation& information, const StagedCoprocessorImage& image, const InstallLimits& limits)
+    {
+        if (image.footer.type != CoprocessorImageType::wirelessStack || !information.wirelessStack)
+            return information.secureFlashStart;
+
+        return std::max(information.secureFlashStart, limits.lowestSecureFlashStartWithoutStack);
     }
 
     std::optional<uint32_t> CoprocessorInstallAddress(const StagedCoprocessorImage& image, uint32_t secureFlashStart, CoprocessorVersion runningServices, const InstallLimits& limits)

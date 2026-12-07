@@ -69,6 +69,8 @@ namespace hal
 
     bool SecureAreaNotReleased(const CoprocessorInformation& information, const InstallLimits& limits);
 
+    uint32_t SecureFlashStartForInstall(const CoprocessorInformation& information, const StagedCoprocessorImage& image, const InstallLimits& limits);
+
     std::optional<uint32_t> CoprocessorInstallAddress(const StagedCoprocessorImage& image, uint32_t secureFlashStart, CoprocessorVersion runningServices, const InstallLimits& limits);
 
     UpgradePlan MakeCoprocessorUpgradePlan(const CoprocessorInformation& information, infra::MemoryRange<const StagedCoprocessorImage> images, const InstallLimits& limits, const PlanOptions& options = PlanOptions());

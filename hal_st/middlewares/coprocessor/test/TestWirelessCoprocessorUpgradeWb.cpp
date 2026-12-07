@@ -379,6 +379,18 @@ TEST_F(WirelessCoprocessorUpgradeWbTest, install_area_overlapping_application_is
     EXPECT_EQ(hal::WirelessCoprocessorUpgradeWb::Area::installArea, overlaps[1].area);
 }
 
+TEST_F(WirelessCoprocessorUpgradeWbTest, stack_install_area_is_checked_where_it_goes_after_the_delete)
+{
+    regions[0] = { servicesStart - sector, servicesStart };
+    Stage(2, hal::test::MakeStackImage(1, 24, 0));
+
+    auto overlaps = upgrade->CheckLayout();
+
+    ASSERT_EQ(1, overlaps.size());
+    EXPECT_EQ(hal::WirelessCoprocessorUpgradeWb::Area::installArea, overlaps[0].area);
+    EXPECT_EQ(hal::PlanRefusal::layoutOverlap, upgrade->MakePlan().refusal);
+}
+
 TEST(WirelessCoprocessorUpgradeWbLayoutTest, internal_staging_overlapping_the_install_area_is_reported)
 {
     infra::ClockFixture clock;

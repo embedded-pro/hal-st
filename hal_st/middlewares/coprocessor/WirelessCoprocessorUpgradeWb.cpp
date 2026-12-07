@@ -131,16 +131,20 @@ namespace hal
 
     std::optional<WirelessCoprocessorUpgradeWb::Region> WirelessCoprocessorUpgradeWb::InstallArea() const
     {
-        std::optional<uint32_t> lowest;
+        std::optional<Region> area;
+        auto limits = Limits();
 
         for (const auto& image : staging.Staged())
-            if (auto address = CoprocessorInstallAddress(image, information.secureFlashStart, information.firmwareUpgradeServices, Limits()))
-                lowest = std::min(lowest.value_or(*address), *address);
+        {
+            auto secureFlashStart = SecureFlashStartForInstall(information, image, limits);
+            if (auto address = CoprocessorInstallAddress(image, secureFlashStart, information.firmwareUpgradeServices, limits))
+            {
+                Region imageArea{ *address, std::min(secureFlashStart, flash.TotalSize()) };
+                area = area ? Region{ std::min(area->start, imageArea.start), std::max(area->end, imageArea.end) } : imageArea;
+            }
+        }
 
-        if (!lowest)
-            return std::nullopt;
-
-        return Region{ *lowest, std::min(information.secureFlashStart, flash.TotalSize()) };
+        return area;
     }
 
     void WirelessCoprocessorUpgradeWb::Continue()
