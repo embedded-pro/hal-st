@@ -5,6 +5,7 @@
 #include "interface/patterns/ble_thread/tl/tl.h"
 #include "shci.h"
 #include "shci_tl.h"
+#include "stm32wbxx_ll_bus.h"
 #include "stm32wbxx_ll_exti.h"
 #include "stm32wbxx_ll_rcc.h"
 #include "stm32wbxx_ll_system.h"
@@ -206,6 +207,8 @@ namespace hal
         really_assert(configuration.rfWakeupClock != RfWakeupClock::lowSpeedExternal || LL_RCC_LSE_IsReady());
 
         LL_EXTI_EnableIT_32_63(ipccWakeupLine | semaphoreWakeupLine);
+        // FUS checks image integrity with the CRC unit but does not clock it (AN5185 table 4).
+        LL_C2_AHB1_GRP1_EnableClock(LL_C2_AHB1_GRP1_PERIPH_CRC);
 
         TL_Init();
         ShciInit();

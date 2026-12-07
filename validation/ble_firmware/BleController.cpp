@@ -30,6 +30,17 @@ namespace validation
 #endif
     }
 
+    bool ClaimWirelessCoprocessor()
+    {
+        static bool claimed = false;
+
+        if (claimed)
+            return false;
+
+        claimed = true;
+        return true;
+    }
+
     void BleController::Start(const OnReady& onReadyCallback)
     {
         onReady = onReadyCallback;

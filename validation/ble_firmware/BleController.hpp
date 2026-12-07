@@ -7,6 +7,8 @@
 
 namespace validation
 {
+    bool ClaimWirelessCoprocessor();
+
     class BleController
     {
     public:

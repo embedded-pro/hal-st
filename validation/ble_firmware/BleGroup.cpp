@@ -164,7 +164,7 @@ namespace validation
             if (!ParseAddress(*text, address))
                 return HilStatus::usage;
 
-        if (phase != Phase::closed)
+        if (phase != Phase::closed || !ClaimWirelessCoprocessor())
             return HilStatus::busy;
 
         requestedRole = role;
