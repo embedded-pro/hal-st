@@ -2,7 +2,7 @@
 title: "STM32WB55 wireless coprocessor upgrade"
 type: architecture
 status: approved
-version: 2.7.0
+version: 2.8.0
 date: 2026-12-07
 ---
 
@@ -57,8 +57,7 @@ The image goes where AN5185 section 2.1 and STM32CubeProgrammer put it:
 The plan deletes an installed stack before it installs another, as STM32CubeProgrammer does with `firstinstall=0`
 (AN5185 FAQ). The SFSA then moves up to the start of FUS, and the stack goes to ST's address (0x080D0000 for the full stack 1.21 to 1.24).
 BLE stops until the new stack runs, so every image is staged before the plan starts. Pairing data stays: FUS v2 keeps the NVM
-section on delete. Bench finding (issue #158): with 1.24.0 installed, FUS 2.2.0 reported `FUS_STATE_IMG_CORRUPTED` for an intact 1.23.0
-image placed below it, kept 1.24.0 and stayed in FUS.
+section on delete.
 
 ## Use
 
@@ -66,6 +65,7 @@ image placed below it, kept 1.24.0 and stayed in FUS.
 // Flash regions of the application and its data, as offsets in the internal flash
 static const std::array<hal::WirelessCoprocessorUpgradeWb::Region, 1> applicationRegions{ { { 0, 0x40000 } } };
 // Slots in the staging flash: first sector and number of sectors. The staging flash may be internal or external.
+// Stage in internal flash through the same hal::Flash object as the upgrade, else CheckLayout() cannot see the slots.
 static const std::array<hal::CoprocessorImageStagingWb::Slot, 3> slots{ { { 0, 16 }, { 16, 16 }, { 32, 48 } } };
 
 static hal::FlashCoordinatedWithWirelessStack flash{ internalFlash, watchdog };

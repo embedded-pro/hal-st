@@ -43,7 +43,7 @@ namespace
 
         hal::CoprocessorInformation information;
         std::vector<hal::StagedCoprocessorImage> images;
-        hal::InstallLimits limits{ 0x40000, 0x100000, sector };
+        hal::InstallLimits limits{ 0x40000, 0x100000, sector, 0xf0000, 0xf4000 };
     };
 
     using Action = hal::UpgradeAction;
@@ -202,6 +202,29 @@ TEST_F(CoprocessorUpgradePlanWbTest, refuses_services_image_that_does_not_fit)
     Stage(hal::CoprocessorImageType::firmwareUpgradeServices, { 2, 2, 0 }, 24 * 1024);
 
     EXPECT_EQ(hal::PlanRefusal::doesNotFit, Plan().refusal);
+}
+
+TEST_F(CoprocessorUpgradePlanWbTest, refuses_stack_that_does_not_fit_after_the_delete)
+{
+    information.firmwareUpgradeServices = { 2, 2, 0 };
+    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 24, 0 }, 0xc0000, true);
+
+    auto plan = Plan();
+
+    EXPECT_EQ(hal::PlanRefusal::doesNotFit, plan.refusal);
+    EXPECT_TRUE(plan.steps.empty());
+}
+
+TEST_F(CoprocessorUpgradePlanWbTest, stack_that_fits_only_after_the_delete_is_installed)
+{
+    information.firmwareUpgradeServices = { 2, 2, 0 };
+    information.secureFlashStart = 0x60000;
+    Stage(hal::CoprocessorImageType::wirelessStack, { 1, 24, 0 }, 0x80000, true);
+
+    auto plan = Plan();
+
+    ASSERT_EQ(hal::PlanRefusal::none, plan.refusal);
+    EXPECT_EQ(Action::deleteWirelessStack, plan.steps[0].action);
 }
 
 TEST_F(CoprocessorUpgradePlanWbTest, refuses_when_secure_area_is_kept_without_stack)

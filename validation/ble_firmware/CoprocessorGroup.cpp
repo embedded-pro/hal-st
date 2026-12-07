@@ -19,6 +19,13 @@ namespace validation
         constexpr uint32_t defaultJournalPage = 147;
         constexpr uint32_t stagingStepTimeoutMs = 30'000;
 
+        uint32_t SecureFlashStartPage()
+        {
+            FLASH_OBProgramInitTypeDef optionBytes{};
+            HAL_FLASHEx_OBGetConfig(&optionBytes);
+            return (optionBytes.SecureFlashStartAddr - FLASH_BASE) / FLASH_PAGE_SIZE;
+        }
+
         std::optional<hal::SystemTransportLayerWb> transport;
 
         enum class FusCommand : uint8_t
@@ -131,7 +138,7 @@ namespace validation
 
         auto status = HilStatus::done;
         uint32_t page = defaultJournalPage;
-        arguments.Number("journal", page, slots.back().firstSector + slots.back().numberOfSectors, FLASH_SIZE / FLASH_PAGE_SIZE - 2, status);
+        arguments.Number("journal", page, slots.back().firstSector + slots.back().numberOfSectors, std::min<uint32_t>(FLASH_SIZE / FLASH_PAGE_SIZE - 2, SecureFlashStartPage() - 1), status);
 
         if (status != HilStatus::done)
             return status;
@@ -198,6 +205,7 @@ namespace validation
     void CoprocessorCommands::Outcome(const hal::WirelessCoprocessorUpgradeWb::Outcome& outcome)
     {
         ready = outcome.result != hal::WirelessCoprocessorUpgradeWb::Result::stepDone;
+        powerCycleRequired = powerCycleRequired || outcome.result == hal::WirelessCoprocessorUpgradeWb::Result::powerCycleRequired;
 
         auto line = context.response.Event("copro");
         line << " outcome=" << ToText(outcome.result) << " step=" << static_cast<uint32_t>(outcome.step) << " action=" << ToText(outcome.action);
@@ -211,6 +219,14 @@ namespace validation
             return HilStatus::notOpen;
 
         return ready && !pending.Busy() ? HilStatus::done : HilStatus::busy;
+    }
+
+    HilStatus CoprocessorCommands::NeedChangeAllowed() const
+    {
+        if (auto status = NeedReady(); status != HilStatus::done)
+            return status;
+
+        return powerCycleRequired ? HilStatus::busy : HilStatus::done;
     }
 
     HilStatus CoprocessorCommands::Info(const services::HilArguments& arguments)
@@ -265,7 +281,7 @@ namespace validation
         if (status != HilStatus::done)
             return status;
 
-        if (auto ready = NeedReady(); ready != HilStatus::done)
+        if (auto ready = NeedChangeAllowed(); ready != HilStatus::done)
             return ready;
 
         if (upgrade->Information().runningFirmware != hal::RunningFirmware::firmwareUpgradeServices)
@@ -306,7 +322,7 @@ namespace validation
         if (!arguments.Shape(2, 2, {}))
             return HilStatus::usage;
 
-        if (auto status = NeedReady(); status != HilStatus::done)
+        if (auto status = NeedChangeAllowed(); status != HilStatus::done)
             return status;
 
         auto status = HilStatus::done;
@@ -319,6 +335,7 @@ namespace validation
         if (status != HilStatus::done)
             return status;
 
+        uploadRemaining = size;
         operation = pending.Start(std::chrono::milliseconds(stagingStepTimeoutMs));
         staging->Begin(static_cast<uint8_t>(slot), size, [this]()
             {
@@ -332,14 +349,19 @@ namespace validation
         if (!arguments.Shape(1, 1, {}))
             return HilStatus::usage;
 
-        if (auto status = NeedReady(); status != HilStatus::done)
+        if (auto status = NeedChangeAllowed(); status != HilStatus::done)
             return status;
 
         std::size_t size = 0;
         auto status = services::HilArguments::ParseHex(arguments.Positional(0), infra::MakeRange(chunk), size);
         if (status != HilStatus::done)
             return status;
+        if (!uploadRemaining)
+            return HilStatus::failed;
+        if (size > *uploadRemaining)
+            return HilStatus::range;
 
+        *uploadRemaining -= static_cast<uint32_t>(size);
         operation = pending.Start(std::chrono::milliseconds(stagingStepTimeoutMs));
         staging->Write(infra::ConstByteRange(chunk.data(), chunk.data() + size), [this]()
             {
@@ -353,7 +375,7 @@ namespace validation
         if (!arguments.Shape(0, 0, { "crc" }) || !arguments.Has("crc"))
             return HilStatus::usage;
 
-        if (auto status = NeedReady(); status != HilStatus::done)
+        if (auto status = NeedChangeAllowed(); status != HilStatus::done)
             return status;
 
         auto status = HilStatus::done;
@@ -361,7 +383,10 @@ namespace validation
         arguments.Number("crc", expected, 0, 0xffffffff, status);
         if (status != HilStatus::done)
             return status;
+        if (uploadRemaining != 0u)
+            return HilStatus::failed;
 
+        uploadRemaining = std::nullopt;
         integrity.emplace(expected);
         operation = pending.Start(std::chrono::milliseconds(stagingStepTimeoutMs));
         staging->End(*integrity, [this](hal::CoprocessorImageCheck check)
@@ -376,7 +401,7 @@ namespace validation
         if (!arguments.Shape(1, 1, {}))
             return HilStatus::usage;
 
-        if (auto status = NeedReady(); status != HilStatus::done)
+        if (auto status = NeedChangeAllowed(); status != HilStatus::done)
             return status;
 
         auto status = HilStatus::done;
@@ -385,6 +410,7 @@ namespace validation
         if (status != HilStatus::done)
             return status;
 
+        uploadRemaining = std::nullopt;
         operation = pending.Start(std::chrono::milliseconds(stagingStepTimeoutMs));
         staging->Discard(static_cast<uint8_t>(slot), [this]()
             {
@@ -420,7 +446,7 @@ namespace validation
         if (!arguments.Shape(2, 2, {}))
             return HilStatus::usage;
 
-        if (auto status = NeedReady(); status != HilStatus::done)
+        if (auto status = NeedChangeAllowed(); status != HilStatus::done)
             return status;
 
         auto lastPage = upgrade->Information().secureFlashStart / FLASH_PAGE_SIZE;
@@ -486,6 +512,9 @@ namespace validation
         if (auto status = ParsePlanOptions(arguments, options); status != HilStatus::done)
             return status;
 
+        if (auto status = NeedChangeAllowed(); status != HilStatus::done)
+            return status;
+
         auto plan = upgrade->MakePlan(options);
         if (plan.refusal != hal::PlanRefusal::none)
             return HilStatus::failed;
@@ -496,6 +525,7 @@ namespace validation
         }
 
         ready = false;
+        uploadRemaining = std::nullopt;
         upgrade->Start(plan);
         return HilStatus::done;
     }

@@ -23,8 +23,12 @@ namespace hal
         , slots(slots)
     {
         really_assert(slots.size() <= maxSlots);
-        for (const auto& slot : slots)
-            really_assert(slot.numberOfSectors != 0 && slot.firstSector + slot.numberOfSectors <= flash.NumberOfSectors());
+        for (std::size_t i = 0; i != slots.size(); ++i)
+        {
+            really_assert(slots[i].numberOfSectors != 0 && slots[i].firstSector + slots[i].numberOfSectors <= flash.NumberOfSectors());
+            for (std::size_t j = 0; j != i; ++j)
+                really_assert(slots[i].firstSector + slots[i].numberOfSectors <= slots[j].firstSector || slots[j].firstSector + slots[j].numberOfSectors <= slots[i].firstSector);
+        }
     }
 
     uint32_t CoprocessorImageStagingWb::Capacity(uint8_t slot) const

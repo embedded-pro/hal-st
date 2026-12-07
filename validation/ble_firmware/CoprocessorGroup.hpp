@@ -53,6 +53,7 @@ namespace validation
         services::HilStatus Start(const services::HilArguments& arguments);
 
         services::HilStatus NeedReady() const;
+        services::HilStatus NeedChangeAllowed() const;
         services::HilStatus ParsePlanOptions(const services::HilArguments& arguments, hal::PlanOptions& options) const;
         void StartTransport();
         void Construct(uint32_t journalPage);
@@ -77,6 +78,8 @@ namespace validation
 
         uint32_t journalPage = 0;
         bool ready = false;
+        bool powerCycleRequired = false;
+        std::optional<uint32_t> uploadRemaining;
         std::array<uint8_t, 120> chunk{};
 
         std::array<Command, 12> commands;

@@ -85,6 +85,9 @@ namespace hal
                 if (newest->footer.pairingDataMigration && services < servicesWithNvmSections)
                     return PlanRefusal::stackNeedsNewerServices;
 
+                if (!Fits(*newest, SecureFlashStartAfterDelete(), services, limits))
+                    return PlanRefusal::doesNotFit;
+
                 if (information.wirelessStack)
                     plan.steps.push_back({ UpgradeAction::deleteWirelessStack, 0, {} });
 
@@ -94,6 +97,14 @@ namespace hal
             }
 
         private:
+            uint32_t SecureFlashStartAfterDelete() const
+            {
+                if (!information.wirelessStack)
+                    return information.secureFlashStart;
+
+                return std::max(information.secureFlashStart, limits.lowestSecureFlashStartWithoutStack);
+            }
+
             bool Wanted(CoprocessorVersion stack) const
             {
                 if (!information.wirelessStack)

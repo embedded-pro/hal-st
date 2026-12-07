@@ -1,12 +1,14 @@
 #include "hal_st/middlewares/coprocessor/CoprocessorUpgradeJournalWb.hpp"
 #include "infra/util/ReallyAssert.hpp"
 #include <algorithm>
+#include <array>
 
 namespace hal
 {
     namespace
     {
-        constexpr uint16_t recordMagic = 0x5544;
+        constexpr uint16_t recordSeed = 0x5544;
+        constexpr uint16_t crcPolynomial = 0x1021;
         constexpr uint8_t erasedByte = 0xff;
 
         bool Erased(infra::ConstByteRange range)
@@ -15,6 +17,21 @@ namespace hal
                 {
                     return byte == erasedByte;
                 });
+        }
+
+        uint16_t RecordCheck(uint8_t kind, uint8_t step, uint32_t value)
+        {
+            const std::array<uint8_t, 6> bytes{ kind, step, static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8), static_cast<uint8_t>(value >> 16), static_cast<uint8_t>(value >> 24) };
+            uint16_t crc = recordSeed;
+
+            for (auto byte : bytes)
+            {
+                crc ^= static_cast<uint16_t>(byte << 8);
+                for (uint8_t bit = 0; bit != 8; ++bit)
+                    crc = static_cast<uint16_t>((crc & 0x8000) != 0 ? (crc << 1) ^ crcPolynomial : crc << 1);
+            }
+
+            return crc;
         }
     }
 
@@ -43,8 +60,8 @@ namespace hal
         flash.EraseSectors(sector, sector + 1, [this]()
             {
                 for (std::size_t i = 0; i != this->plan.steps.size(); ++i)
-                    records[i] = Record{ recordMagic, static_cast<uint8_t>(Kind::planStep), static_cast<uint8_t>(i), Encode(this->plan.steps[i]) };
-                records[this->plan.steps.size()] = Record{ recordMagic, static_cast<uint8_t>(Kind::planCommitted), 0, static_cast<uint32_t>(this->plan.steps.size()) };
+                    records[i] = MakeRecord(static_cast<uint8_t>(Kind::planStep), static_cast<uint8_t>(i), Encode(this->plan.steps[i]));
+                records[this->plan.steps.size()] = MakeRecord(static_cast<uint8_t>(Kind::planCommitted), 0, static_cast<uint32_t>(this->plan.steps.size()));
                 active = true;
 
                 auto size = static_cast<uint32_t>((this->plan.steps.size() + 1) * sizeof(Record));
@@ -60,7 +77,7 @@ namespace hal
     {
         really_assert(active && nextRecordAddress < End());
 
-        record = Record{ recordMagic, static_cast<uint8_t>(mark), currentStep, value };
+        record = MakeRecord(static_cast<uint8_t>(mark), currentStep, value);
         ApplyMark(mark, value);
         flash.WriteBuffer(infra::MakeByteRange(record), nextRecordAddress, onDone);
         nextRecordAddress += sizeof(Record);
@@ -70,6 +87,11 @@ namespace hal
     {
         Clear();
         flash.EraseSectors(sector, sector + 1, onDone);
+    }
+
+    CoprocessorUpgradeJournalWb::Record CoprocessorUpgradeJournalWb::MakeRecord(uint8_t kind, uint8_t step, uint32_t value)
+    {
+        return Record{ RecordCheck(kind, step, value), kind, step, value };
     }
 
     bool CoprocessorUpgradeJournalWb::Active() const
@@ -161,7 +183,7 @@ namespace hal
 
             nextRecordAddress += sizeof(Record);
 
-            if (entry.magic != recordMagic)
+            if (entry.check != RecordCheck(entry.kind, entry.step, entry.value))
                 continue;
 
             if (!Apply(entry))

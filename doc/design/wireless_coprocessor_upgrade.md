@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.10.0
+version: 0.11.0
 date: 2026-12-07
 ---
 
@@ -100,10 +100,10 @@ Inputs: the version report and the staged images. The rules, in order:
 4. Take the newest staged stack image. Not newer than the running stack: add no stack steps.
    With the downgrade option, any other version than the running stack is installed. Upgrade services are never downgraded.
 5. Stack image with pairing data migration, and final upgrade services that cannot install that format: refuse (stack needs newer services).
-6. A stack is installed: add a delete step before the install. The vendor programmer does the same. With a stack installed,
-   the upgrade services refused an intact image placed below the installed stack on the bench (issue #158).
+6. A stack is installed: add a delete step before the install. The vendor programmer does the same.
 7. After an install, add a start step. With no install, add a start step when other steps exist or the upgrade services run.
-8. An install area below the lowest allowed address: refuse (does not fit). An area that overlaps: refuse (layout overlap).
+8. An install area below the lowest allowed address: refuse (does not fit). For a stack, the area is computed with the
+   secure flash start after the delete, so a plan never deletes a stack that it cannot replace. An area that overlaps: refuse (layout overlap).
 9. No step: refuse (nothing to do).
 
 The version numbers of the intermediate version and of the pairing data migration format are in the usage document.
@@ -116,8 +116,7 @@ Example: old upgrade services and an old stack, with the intermediate and the ne
 The install address follows the vendor procedure: the end of the image is directly below the secure flash start.
 Below the image, the stack reserves its NVM section (pairing data migration format) or, under older upgrade services, one sector.
 The NVM section is not reserved again when the secure flash start is already below the upgrade services start: the upgrade
-services keep that section after a delete. An image below the address that the upgrade services compute is moved by them;
-on the bench such installs failed (issue #158).
+services keep that section after a delete. An image below the address that the upgrade services compute is moved by them.
 
 ### Step
 
@@ -184,7 +183,8 @@ appends one record. On *Resume*, the component reads the last record of the curr
 | all steps done       | Erase the journal and report the plan done.                               |
 
 Retries per step are limited (configurable, default 2). A failed step erases the journal; the outcome names the step.
-A record torn by a power loss is skipped: its action never started, and the step continues from the record before it.
+Each record holds a checksum of its fields. A record torn by a power loss fails the checksum and is skipped:
+its action never started, and the step continues from the record before it.
 A complete record that does not fit the plan erases the journal.
 
 The component reports "power cycle required" and keeps the journal when:
@@ -205,7 +205,7 @@ The component also checks the table before the delete and fails the step instead
 
 ### Staging
 
-The application supplies the staging flash and its slots. Each slot holds a descriptor (size and checksum) and one image.
+The application supplies the staging flash and its slots. Slots must not overlap. Each slot holds a descriptor (size and checksum) and one image.
 The application writes the image in chunks of any size; the component writes doublewords. A plan uses only images that passed the check.
 The staged images stay until the application discards or stages over them. A discard erases the whole slot: the upgrade services find
 any footer left in flash and try to install it. After a delete, the radio is not available
@@ -214,7 +214,8 @@ until the new stack runs: every image that the plan needs is in the staging flas
 ### Flash layout check
 
 The component computes these areas: the journal sector, the install area (from the secure flash start and the staged images),
-and the staging slots when the staging flash is the internal flash. It reports each overlap with an application region,
+and the staging slots when the staging flash is the internal flash. The component knows that only when the staging
+uses the same flash interface as the upgrade: internal staging through another interface is not checked. It reports each overlap with an application region,
 and each staging slot that overlaps the journal or the install area. *Make plan* refuses a plan when an area overlaps.
 Before each copy, the component checks the install address again, because a delete moves the secure flash start.
 

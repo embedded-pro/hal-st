@@ -159,6 +159,14 @@ TEST_F(CoprocessorImageStagingWbTest, discard_erases_the_whole_slot_so_no_footer
     EXPECT_NE(std::vector<uint8_t>(0x1000, 0xff), Read(flash, 8 * 0x1000, 0x1000));
 }
 
+TEST(CoprocessorImageStagingWbSlotsTest, overlapping_slots_are_rejected)
+{
+    hal::FlashStub flash{ 16, 0x1000 };
+    std::array<hal::CoprocessorImageStagingWb::Slot, 2> slots{ { { 0, 8 }, { 7, 8 } } };
+
+    EXPECT_DEATH(hal::CoprocessorImageStagingWb(flash, infra::MakeRange(slots)), "");
+}
+
 TEST_F(CoprocessorImageStagingWbTest, copy_writes_the_image_and_reads_it_back)
 {
     auto image = hal::test::MakeServicesImage(2, 2, 0, 6002 * 2);

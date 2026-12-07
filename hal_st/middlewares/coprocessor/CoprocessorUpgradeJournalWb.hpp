@@ -50,13 +50,15 @@ namespace hal
 
         struct Record
         {
-            uint16_t magic;
+            uint16_t check;
             uint8_t kind;
             uint8_t step;
             uint32_t value;
         };
 
         static_assert(sizeof(Record) == sizeof(uint64_t));
+
+        static Record MakeRecord(uint8_t kind, uint8_t step, uint32_t value);
 
         static constexpr std::size_t recordsPerRead = 8;
         static_assert(UpgradePlan::maxSteps + 1 <= recordsPerRead);

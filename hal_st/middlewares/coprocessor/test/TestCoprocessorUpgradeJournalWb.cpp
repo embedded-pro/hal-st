@@ -2,6 +2,7 @@
 #include "hal_st/middlewares/coprocessor/CoprocessorUpgradeJournalWb.hpp"
 #include "infra/event/test_helper/EventDispatcherFixture.hpp"
 #include "gtest/gtest.h"
+#include <algorithm>
 #include <optional>
 
 namespace
@@ -119,11 +120,29 @@ TEST_F(CoprocessorUpgradeJournalWbTest, torn_record_ends_the_journal_and_is_skip
     EXPECT_EQ(Mark::copied, journal->LastMark());
 }
 
-TEST_F(CoprocessorUpgradeJournalWbTest, record_for_another_step_erases_the_journal)
+TEST_F(CoprocessorUpgradeJournalWbTest, torn_record_with_intact_magic_keeps_the_progress)
+{
+    Commit();
+    Append(Mark::copying, 0x5a000);
+    Append(Mark::copied);
+    flash.sectors[1][5 * sizeof(uint64_t) + 3] = 0xff;
+    flash.sectors[1][5 * sizeof(uint64_t) + 4] = 0xff;
+    Reboot();
+
+    ASSERT_TRUE(journal->Active());
+    EXPECT_EQ(Mark::copying, journal->LastMark());
+
+    Append(Mark::copied);
+    Reboot();
+
+    EXPECT_EQ(Mark::copied, journal->LastMark());
+}
+
+TEST_F(CoprocessorUpgradeJournalWbTest, inconsistent_record_erases_the_journal)
 {
     Commit();
     Append(Mark::copying);
-    flash.sectors[1][4 * sizeof(uint64_t) + 3] = 0x02;
+    std::copy_n(flash.sectors[1].begin(), sizeof(uint64_t), flash.sectors[1].begin() + 4 * sizeof(uint64_t));
     Reboot();
 
     EXPECT_FALSE(journal->Active());

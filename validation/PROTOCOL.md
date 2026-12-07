@@ -725,14 +725,15 @@ The `copro` group of the BLE image upgrades and downgrades the wireless stack, a
 - Internal flash layout: application below 0x40000; staging slots 0 (pages 64-70, FUS), 1 (pages 71-108) and 2 (pages 109-146); the journal in one page, 147 unless `journal=` moves it.
 - The device resets during a plan. After each `EVT boot`, the host sends `copro.open` with the same `journal=`; the plan continues from the journal.
 - Commands other than `copro.open` return `ERR notopen` before `copro.open` and `ERR busy` until the first `outcome` event and while a plan runs.
-- `copro.open [journal=<147..254>]` → `OK journal=<page>`; then `EVT copro running=ws|fus` when the coprocessor reports ready, then `EVT copro outcome=...`
+  After `outcome=powercyclerequired`, the commands that write flash or send a FUS command (`copro.fus`, `copro.begin`, `copro.write`, `copro.end`, `copro.discard`, `copro.erase`, `copro.start`) return `ERR busy` until a reset.
+- `copro.open [journal=<147..254>]` → `OK journal=<page>`; then `EVT copro running=ws|fus` when the coprocessor reports ready, then `EVT copro outcome=...`; `ERR range` for a journal page at or above the SFSA page
 - `copro.info` → `OK running=ws|fus fus=<version> stack=<version>|- sfsa=<offset> pending=0|1 last=<state>|- journal=<page> staged=<slot>:fus|stack:<version>,...|-`: `sfsa` is the secure flash start as an offset in the flash, in decimal; `pending` is 1 while the device information table shows a FUS upgrade in progress
 - `copro.status` → `OK state=<n> error=<n>`: the upgrade services state (0 idle, 1 stack upgrade, 2 FUS upgrade, 3 service, 4 error) and error code of `FUS_GET_STATE`; `ERR unsupported` while the wireless stack runs, because the request restarts it into FUS; usable while a plan runs
 - `copro.fus delete|upgrade|start` → `OK accepted=0|1`: sends one FUS command (`FW_DELETE`, `FW_UPGRADE`, `START_WS`) outside a plan, for recovery on the bench; `ERR unsupported` while the wireless stack runs. FUS resets the device; send `copro.open` after `EVT boot`
 - `copro.layout` → `OK overlaps=<n> <area>:<region>...`: area 0 journal, 1 install area, 2 staging; region 255 is another upgrade area
 - `copro.begin <slot> <size>` → `OK` when the slot is erased; `ERR range` for a size above the slot
-- `copro.write <hex>` → `OK`: the next bytes of the image, at most 120
-- `copro.end crc=<n>` → `OK check=none type=fus|stack version=<version> migration=0|1`, or `OK check=sizeinvalid|footernotfound|typeunknown|integrityfailed`: `crc` is `zlib.crc32` of the image
+- `copro.write <hex>` → `OK`: the next bytes of the image, at most 120; `ERR failed` without `copro.begin`, `ERR range` past the size given to `copro.begin`
+- `copro.end crc=<n>` → `OK check=none type=fus|stack version=<version> migration=0|1`, or `OK check=sizeinvalid|footernotfound|typeunknown|integrityfailed`: `crc` is `zlib.crc32` of the image; `ERR failed` before all bytes are written
 - `copro.discard <slot>` → `OK` when the whole slot is erased
 - `copro.erase <page> <count>` → `OK`: erases flash pages between the journal and the SFSA, for bench recovery of left-over images; `ERR range` outside that area
 - `copro.plan [downgrade=0|1]` → `OK refusal=<refusal> steps=<action>:<slot>:<version>,...|-`; `refusal` is `none`, `nothingtodo`, `intermediatemissing`, `stackneedsnewerservices`, `pendingupgradewithoutimage`, `doesnotfit`, `layoutoverlap` or `secureareanotreleased`; `action` is `installfus`, `deletestack`, `installstack` or `startstack`. `downgrade=1` allows an older stack
