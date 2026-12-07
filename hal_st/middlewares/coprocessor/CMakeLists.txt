@@ -22,6 +22,7 @@ target_sources(hal_st.wireless_coprocessor_upgrade PRIVATE
     CoprocessorImageStagingWb.hpp
     CoprocessorImageWb.cpp
     CoprocessorImageWb.hpp
+    CheckNoFooterMagic.cmake
     CoprocessorUpgradeJournalWb.cpp
     CoprocessorUpgradeJournalWb.hpp
     CoprocessorUpgradePlanWb.cpp

@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.8.0
+version: 0.9.0
 date: 2026-12-07
 ---
 
@@ -67,7 +67,7 @@ All operations that touch flash or the coprocessor are asynchronous and complete
 
 The application owns the transport. The component never receives images itself.
 The transport clocks the integrity unit of the coprocessor before it starts the coprocessor.
-The upgrade services use that unit to check an image and do not clock it. Without the clock, each install fails as a corrupt image.
+The upgrade services use that unit to check an image and do not clock it.
 
 ## Behaviour
 
@@ -221,6 +221,8 @@ Before each copy, the component checks the install address again, because a dele
 
 - A coprocessor command blocks the event loop until the coprocessor answers it. A coprocessor that never answers blocks until
   the watchdog resets the device; the ready timeout then reports "power cycle required". Long operations are polled with a timer.
+- The upgrade services look for footer magic values anywhere in application flash. The application image must not hold
+  them: the component keeps only masked copies, and a build check scans the image.
 - The footer layout and magic values come from the vendor image format. A new format needs a change of the component.
 - The image footer gives no stack type. The plan compares the stack version only.
 - A slot descriptor written partly by a power loss has no valid marker: the slot holds no image. Each scan checks the image checksum.

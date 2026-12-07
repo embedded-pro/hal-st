@@ -2,7 +2,7 @@
 title: "STM32WB55 wireless coprocessor upgrade"
 type: architecture
 status: approved
-version: 2.6.0
+version: 2.7.0
 date: 2026-12-07
 ---
 
@@ -134,8 +134,10 @@ To upgrade:
   `Config::firmwareUpgradeServicesStart` minus `Config::maxPairingDataSize`. AN5185 FAQ: erase all flash below SFSA, then
   power off and on. That erases the application: use STM32CubeProgrammer.
 - **CRC clock.** FUS checks each image with the CRC unit but does not clock it (AN5185 table 4).
-  `SystemTransportLayerWb` enables the CPU2 CRC clock before it starts CPU2. Without it, each `FwUpgrade` ends in
-  FUS error 2 (`IMG_CORRUPTED`); `FwDelete` still works. The system bootloader enables the clock, so STM32CubeProgrammer is not affected.
+  `SystemTransportLayerWb` enables the CPU2 CRC clock before it starts CPU2, as the system bootloader does.
+- **No footer magic in the application.** FUS looks for footer and tag magic numbers anywhere in user flash
+  (AN5185 §6.4, table 20). A copy in the application binary can make `FwUpgrade` fail with error 2. The parser keeps only
+  masked copies. Run `cmake -DBINARY=<app.bin> -P CheckNoFooterMagic.cmake` after each build; the validation firmware does.
 - **No flash writes during a FUS command.** AN5185 §1.5: CPU1 and SWD must not write or erase flash or option bytes, or change
   PWR or RCC, during an install or delete. Disconnect the debugger: FUS resets the device several times.
 - **FUS left running.** When FUS runs and a stack is installed, `MakePlan()` returns a plan that starts the stack.
