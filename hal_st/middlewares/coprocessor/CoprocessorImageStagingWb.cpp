@@ -121,7 +121,7 @@ namespace hal
                              return image.slot == slot;
                          }),
             staged.end());
-        flash.EraseSectors(SlotAt(slot).firstSector, SlotAt(slot).firstSector + 1, onDone);
+        flash.EraseSectors(SlotAt(slot).firstSector, SlotAt(slot).firstSector + SlotAt(slot).numberOfSectors, onDone);
     }
 
     void CoprocessorImageStagingWb::Scan(const infra::Function<void()>& onDone)

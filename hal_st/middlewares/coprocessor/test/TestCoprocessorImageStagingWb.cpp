@@ -148,6 +148,17 @@ TEST_F(CoprocessorImageStagingWbTest, discard_removes_the_image)
     EXPECT_TRUE(staging->Staged().empty());
 }
 
+TEST_F(CoprocessorImageStagingWbTest, discard_erases_the_whole_slot_so_no_footer_remains)
+{
+    Stage(0, hal::test::MakeStackImage(1, 24, 0, 7001 * 4));
+    Stage(1, hal::test::MakeStackImage(1, 23, 0));
+    staging->Discard(0, []() {});
+    ExecuteAllActions();
+
+    EXPECT_EQ(std::vector<uint8_t>(8 * 0x1000, 0xff), Read(flash, 0, 8 * 0x1000));
+    EXPECT_NE(std::vector<uint8_t>(0x1000, 0xff), Read(flash, 8 * 0x1000, 0x1000));
+}
+
 TEST_F(CoprocessorImageStagingWbTest, copy_writes_the_image_and_reads_it_back)
 {
     auto image = hal::test::MakeServicesImage(2, 2, 0, 6002 * 2);

@@ -2,7 +2,7 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.9.0
+version: 0.10.0
 date: 2026-12-07
 ---
 
@@ -207,7 +207,8 @@ The component also checks the table before the delete and fails the step instead
 
 The application supplies the staging flash and its slots. Each slot holds a descriptor (size and checksum) and one image.
 The application writes the image in chunks of any size; the component writes doublewords. A plan uses only images that passed the check.
-The staged images stay until the application discards or stages over them. After a delete, the radio is not available
+The staged images stay until the application discards or stages over them. A discard erases the whole slot: the upgrade services find
+any footer left in flash and try to install it. After a delete, the radio is not available
 until the new stack runs: every image that the plan needs is in the staging flash before the plan starts.
 
 ### Flash layout check
