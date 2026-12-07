@@ -2,8 +2,8 @@
 title: "Wireless coprocessor upgrade"
 type: design
 status: approved
-version: 0.7.0
-date: 2026-12-06
+version: 0.8.0
+date: 2026-12-07
 ---
 
 # Wireless coprocessor upgrade
@@ -66,6 +66,8 @@ All operations that touch flash or the coprocessor are asynchronous and complete
 | Timer                    | Polls the coprocessor state.                                                                           |
 
 The application owns the transport. The component never receives images itself.
+The transport clocks the integrity unit of the coprocessor before it starts the coprocessor.
+The upgrade services use that unit to check an image and do not clock it. Without the clock, each install fails as a corrupt image.
 
 ## Behaviour
 

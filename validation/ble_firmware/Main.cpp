@@ -21,6 +21,10 @@ int main()
 {
     static validation::BoardInfoStm boardInfo{ validation::ReadAndClearResetCause() };
     HAL_Init();
+#if defined(STM32WB)
+    // Power-on sets OPTVERR wrongly; a set error flag blocks flash programming.
+    __HAL_FLASH_CLEAR_FLAG(FLASH_FLAG_OPTVERR);
+#endif
     validation::board::InitializeClocks();
 
     static main_::StmEventInfrastructure eventInfrastructure;
