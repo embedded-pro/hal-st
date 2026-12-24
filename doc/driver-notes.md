@@ -76,6 +76,9 @@ Family and driver facts that the code alone does not show. Read the section of a
 ## PWM (`PwmStm`)
 
 - With off-state control (a dead time, a break input or an idle level requested high), `Stop` clears CEN and MOE but keeps the channel enables, so the timer goes on driving the idle levels, low unless requested otherwise: a bridge's gate inputs stay off instead of floating. Without it, `Stop` releases the outputs as before.
+- `BreakInput::comparator` routes an internal comparator to the break input without a pin (AF1.BKCMPxE through `HAL_TIMEx_ConfigBreakInput`). The sources share BKP, so it needs `activeHigh`. Without a break pin, the BKIN source is off. All sources are written at construction, as AF1 keeps them otherwise.
+- A break clears MOE, but the next `Start` sets it again. An application that latches a trip reads the break flag before `Start`.
+- The comparator break has not run on a board yet.
 
 ## DCMI camera capture (`DcmiStm`)
 

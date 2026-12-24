@@ -1558,6 +1558,15 @@ tests:
       duty: 30
       level_v: 1.5
       edge_s: 2.0e-6
+    # COMP1 breaks TIM1 CH1 (PA8, DIO4).
+    break:
+      threshold: vref/2
+      timer: 1
+      pin: tim1ch1
+      frequency: 10000
+      duty: 30
+      filter: 9
+      window_s: 0.001
   opamp:
     # OPAMP1: VINP0 PA1 on W1 (bundle1, bundle2), internal output to ADC1
     # (VOPAMP1). The DAC cases use OPAMP1 on DAC3 CH1 and need no wiring.

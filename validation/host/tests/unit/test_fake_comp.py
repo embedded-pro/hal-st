@@ -106,3 +106,13 @@ def test_unsupported_off_the_g474(family):
     terminal, _, _ = make(family)
     for line in ("comp.open 1", "comp.read 1", "comp.dac 1 0"):
         assert reason(terminal, line) == "unsupported"
+
+
+def test_comparator_breaks_a_pwm():
+    terminal, fake, fw = make()
+    fw.pwm.open(1, channels=[1], brkfilter=7, brkcomp=3)
+    assert fake.opened[("pwm", "1")]["brkcomp"] == 3
+    fw.pwm.close(1)
+    assert reason(terminal, "pwm.open 1 channels=1 brkcomp=8") == "range"
+    assert reason(terminal, "pwm.open 1 channels=1 brkcomp=3 brkpol=low") == "usage"
+    assert reason(terminal, "pwm.open 2 channels=1 brkcomp=3") == "unsupported"

@@ -64,6 +64,9 @@ namespace hal
             bool automaticOutputEnable{ false };
 
             uint8_t filter{ 0 };
+
+            // One-based index of an internal comparator whose high output breaks, with or without a break pin; needs activeHigh.
+            std::optional<uint8_t> comparator;
         };
 
         struct Config
@@ -136,7 +139,8 @@ namespace hal
         void ConfigureTriggerOutput();
         void ConfigureChannel(const Channel& channel, const ChannelConfig& config);
         void ConfigureBreakAndDeadTime();
-        void ConfigureBreakInputSource();
+        void ConfigureBreakInputSources();
+        void ConfigureBreakInputSource(uint32_t source, bool enable);
         void DisableOutputs();
         CompareScale Scale() const;
         void SetDutyCycle(Channel& channel, DutyCycle dutyCycle, const CompareScale& scale);

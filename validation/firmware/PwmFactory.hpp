@@ -74,6 +74,7 @@ namespace validation
             bool synchronous = false;
             bool preload = true;
             std::optional<uint8_t> breakFilter;
+            std::optional<uint8_t> breakComparator;
             std::optional<hal::PwmStmBase::TriggerOutput> triggerOutput;
         };
 

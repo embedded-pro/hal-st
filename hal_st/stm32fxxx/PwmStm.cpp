@@ -244,7 +244,7 @@ namespace hal
         if (IS_TIM_BREAK_INSTANCE(instance))
             ConfigureBreakAndDeadTime();
 
-        ConfigureBreakInputSource();
+        ConfigureBreakInputSources();
     }
 
     PwmStmBase::~PwmStmBase()
@@ -361,23 +361,42 @@ namespace hal
         really_assert(result == HAL_OK);
     }
 
-    void PwmStmBase::ConfigureBreakInputSource()
+    void PwmStmBase::ConfigureBreakInputSources()
     {
+        const auto comparator = config.breakInput ? config.breakInput->comparator : std::nullopt;
+        really_assert(!comparator || config.breakInput->activeHigh);
+
 #if defined(TIM_BREAKINPUTSOURCE_BKIN)
-        really_assert(!breakPin || IS_TIM_BREAKSOURCE_INSTANCE(handle.Instance));
+        really_assert((!breakPin && !comparator) || IS_TIM_BREAKSOURCE_INSTANCE(handle.Instance));
 
         if (!IS_TIM_BREAKSOURCE_INSTANCE(handle.Instance))
             return;
 
-        // BDTR.BKE alone only arms the reaction; the external pin is a separate mux source,
-        // enabled out of reset. BKINP inverts the pin ahead of BDTR.BKP, so it stays
-        // non-inverted (the HAL's POLARITY_HIGH) and BKP alone selects the active level.
-        TIMEx_BreakInputConfigTypeDef source{};
-        source.Source = TIM_BREAKINPUTSOURCE_BKIN;
-        source.Enable = TIM_BREAKINPUTSOURCE_ENABLE;
-        source.Polarity = TIM_BREAKINPUTSOURCE_POLARITY_HIGH;
+        ConfigureBreakInputSource(TIM_BREAKINPUTSOURCE_BKIN, breakPin || !comparator);
+#endif
 
-        auto result = HAL_TIMEx_ConfigBreakInput(&handle, TIM_BREAKINPUT_BRK, &source);
+#if defined(TIM_BREAKINPUTSOURCE_COMP1) && defined(HAS_PERIPHERAL_COMP)
+        really_assert(!comparator || (*comparator >= 1 && *comparator <= peripheralComp.size()));
+
+        for (uint8_t index = 1; index <= peripheralComp.size(); ++index)
+            ConfigureBreakInputSource(TIM_BREAKINPUTSOURCE_COMP1 << (index - 1), comparator == index);
+#else
+        really_assert(!comparator);
+#endif
+    }
+
+    void PwmStmBase::ConfigureBreakInputSource([[maybe_unused]] uint32_t source, [[maybe_unused]] bool enable)
+    {
+#if defined(TIM_BREAKINPUTSOURCE_BKIN)
+        // BDTR.BKE alone only arms the reaction; each source is a separate mux input, the external pin
+        // enabled out of reset. The source polarity inverts ahead of BDTR.BKP, so it stays
+        // non-inverted (the HAL's POLARITY_HIGH) and BKP alone selects the active level.
+        TIMEx_BreakInputConfigTypeDef input{};
+        input.Source = source;
+        input.Enable = enable ? TIM_BREAKINPUTSOURCE_ENABLE : TIM_BREAKINPUTSOURCE_DISABLE;
+        input.Polarity = TIM_BREAKINPUTSOURCE_POLARITY_HIGH;
+
+        auto result = HAL_TIMEx_ConfigBreakInput(&handle, TIM_BREAKINPUT_BRK, &input);
         really_assert(result == HAL_OK);
 #endif
     }
