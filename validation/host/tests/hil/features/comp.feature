@@ -53,6 +53,17 @@ Feature: Analog comparators
     When TIM2 CH3 runs at the blanking frequency and duty
     Then the output pin is low while TIM2 CH3 is high and high while it is low
 
+  @ad3
+  Scenario: The comparator breaks a PWM output until the next start
+    Given comparator 1 is the break input of a running TIM1 CH1 with W1 below the threshold
+    Then the PWM output runs
+    When W1 is set above the threshold by the margin
+    Then the PWM output is low
+    When W1 is set below the threshold by the margin
+    Then the PWM output is low
+    When the PWM starts again
+    Then the PWM output runs
+
   Scenario: The synchronous comparator reads but refuses edge interrupts
     When comparator 1 is open as a synchronous comparator
     Then comp.read answers its output

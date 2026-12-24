@@ -71,6 +71,11 @@ def test_blanking():
     pass
 
 
+@scenario("comp.feature", "The comparator breaks a PWM output until the next start")
+def test_break():
+    pass
+
+
 @scenario("comp.feature", "The synchronous comparator reads but refuses edge interrupts")
 def test_synchronous():
     pass
@@ -324,6 +329,37 @@ def blanked(blanking_capture, blanking_dios, comp_cfg):
         assert level == 1 - blanking, f"sample {index}: TIM2 CH3 {blanking}, output {level}"
         checked += 1
     assert checked > len(timer) // 2
+
+
+@given("comparator 1 is the break input of a running TIM1 CH1 with W1 below the threshold", target_fixture="follow")
+def open_break(fw, ad3, need, comp_cfg):
+    follow, brk = comp_cfg["follow"], comp_cfg["break"]
+    state = {"w": need.wavegen(follow["inp"]), "level": threshold_volts(brk["threshold"]), "pwm_dio": need.dio(brk["pin"])}
+    below(ad3, comp_cfg, state)
+    fw.comp.open(follow["index"], inp=follow["inp"], inm=brk["threshold"])
+    fw.pwm.open(brk["timer"], pins=[brk["pin"]], freq=brk["frequency"], brkcomp=follow["index"], brkfilter=brk["filter"])
+    fw.pwm.duty(brk["timer"], brk["duty"])
+    return state
+
+
+@when("the PWM starts again")
+def start_again(fw, comp_cfg):
+    fw.pwm.duty(comp_cfg["break"]["timer"], comp_cfg["break"]["duty"])
+
+
+def pwm_samples(ad3, comp_cfg, follow):
+    window = comp_cfg["break"]["window_s"]
+    return ad3.logic.record_for(window, timeout=window + 2).channel(follow["pwm_dio"])
+
+
+@then("the PWM output runs")
+def pwm_runs(ad3, comp_cfg, follow):
+    assert set(pwm_samples(ad3, comp_cfg, follow)) == {0, 1}
+
+
+@then("the PWM output is low")
+def pwm_low(ad3, comp_cfg, follow):
+    assert set(pwm_samples(ad3, comp_cfg, follow)) == {0}
 
 
 @when("comparator 1 is open as a synchronous comparator")

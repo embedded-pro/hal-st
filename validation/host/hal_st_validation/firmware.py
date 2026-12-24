@@ -159,11 +159,12 @@ class Pwm(_Group):
         sync: bool | None = None,
         preload: bool | None = None,
         brkfilter: int | None = None,
+        brkcomp: int | None = None,
         trgo: TriggerOutput | None = None,
     ) -> int:
         """Returns `pwmclk`. A `pins` entry is the channel output, `(output, complementary)` or None (`-`); a None
-        inside the tuple leaves that position unused (`-:PA7` drives only CH1N). `brkfilter` (0..15) needs `brk`;
-        `trgo` selects the trigger output an `adc.open trgo=` sequence runs on."""
+        inside the tuple leaves that position unused (`-:PA7` drives only CH1N). `brkfilter` (0..15) needs `brk`
+        or `brkcomp`, the comparator whose high output breaks; `trgo` selects the trigger output an `adc.open trgo=` sequence runs on."""
         response = self._cmd(
             "open",
             timer,
@@ -183,6 +184,7 @@ class Pwm(_Group):
             sync=sync,
             preload=preload,
             brkfilter=brkfilter,
+            brkcomp=brkcomp,
             trgo=trgo,
         )
         self._fw.track(("pwm", timer), "pwm.close", timer)

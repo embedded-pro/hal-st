@@ -807,6 +807,7 @@ _PWM_CHANNELS_MAX = 4
 _PWM_MODES = ("edge", "edgedown", "center", "centerup", "centerboth")
 _PWM_TRIGGER_OUTPUTS = ("reset", "enable", "update", "oc1", "oc1ref", "oc2ref", "oc3ref", "oc4ref")
 _PWM_BREAK_FILTER_MAX = 15
+_PWM_BREAK_COMPARATOR_MAX = 7
 _UART_RECEIVE_CAPACITY = 256
 _UART_TRANSMIT_CAPACITY = 112
 _SPI_CAPACITY = 64
@@ -1317,7 +1318,7 @@ class FakeFirmware(FakeTerminalDevice):
 
     def _cmd_pwm_open(self, args: list[str], options: dict[str, str]) -> str:
         keys = ("channels", "pins", "freq", "mode", "prescaler", "dead", "inv", "invn", "idle", "idlen", "brk", "brkpol", "brkauto", "sync")
-        _shape(args, options, 1, 1, (*keys, "preload", "brkfilter", "trgo"))
+        _shape(args, options, 1, 1, (*keys, "preload", "brkfilter", "brkcomp", "trgo"))
         timer = self._index("pwm", args[0])
         if not self.timer_exists(timer):
             _fail("range")
@@ -1328,10 +1329,13 @@ class FakeFirmware(FakeTerminalDevice):
         dead = None if options.get("dead", "off") == "off" else _number(options["dead"], 0, expect.PWM_DEAD_MAX_NS)
         flags = {key: _flag(options, key) for key in ("inv", "invn", "idle", "idlen", "brkauto", "sync")}
         preload = _flag(options, "preload", True)
-        _choice(options, "brkpol", ("low", "high"), "high")
+        brkpol = _choice(options, "brkpol", ("low", "high"), "high")
         brkfilter = _number(options["brkfilter"], 0, _PWM_BREAK_FILTER_MAX) if "brkfilter" in options else None
+        brkcomp = _number(options["brkcomp"], 1, _PWM_BREAK_COMPARATOR_MAX) if "brkcomp" in options else None
         brk = self.pin(options.get("brk"))
-        if brkfilter is not None and brk is None:
+        if brkfilter is not None and brk is None and brkcomp is None:
+            _fail("usage")
+        if brkcomp is not None and brkpol == "low":
             _fail("usage")
         outputs = self._pwm_outputs(options)
         # PwmStm asserts a counter mode select instance for every alignment but edgeAligned (PwmStm.cpp:224).
@@ -1341,10 +1345,12 @@ class FakeFirmware(FakeTerminalDevice):
         if trgo is not None and not expect.timer_has_master_mode(timer):
             _fail("unsupported")
         complementary = any(output.npin is not None for output in outputs)
-        needs_break = complementary or dead is not None or flags["idle"] or flags["idlen"] or brk is not None
+        needs_break = complementary or dead is not None or flags["idle"] or flags["idlen"] or brk is not None or brkcomp is not None
         if needs_break and not expect.timer_has_break(timer):
             _fail("unsupported")
         if brkfilter and not expect.timer_has_break_filter(self.family, timer):
+            _fail("unsupported")
+        if brkcomp is not None and self.family != "stm32g474":
             _fail("unsupported")
         self._pwm_resolve(timer, outputs)
         self.check_function("timerBreak", timer, brk)
@@ -1356,7 +1362,7 @@ class FakeFirmware(FakeTerminalDevice):
         channels = [(output.channel, output.pin, output.npin) for output in outputs]
         pins = [pin for _, first, second in channels for pin in (first, second)] + [brk]
         state = {"channels": channels, "freq": freq, "mode": mode, "pwmclk": pwmclk, "counter_max": counter_max, "running": False}
-        state.update(alignment=alignment, dead=dead, brk=brk, brkfilter=brkfilter, sync=flags["sync"], duties=None)
+        state.update(alignment=alignment, dead=dead, brk=brk, brkfilter=brkfilter, brkcomp=brkcomp, sync=flags["sync"], duties=None)
         state.update(preload=preload, trgo=trgo)
         self.open_instance("pwm", str(timer), state, pins, timer=timer)
         return f"OK pwmclk={pwmclk}"
