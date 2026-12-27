@@ -79,6 +79,21 @@ Feature: Analog comparators
     And the PWM starts again
     Then the PWM output runs
 
+  @ad3
+  Scenario: An active low break pin and an active high comparator share a break input
+    Given comparator 1 and an active low break pin, held high, on break input 1 of a running TIM1 CH1
+    Then the PWM output runs
+    When W1 is set above the threshold by the margin
+    Then the PWM output is low
+    When W1 is set below the threshold by the margin
+    And the PWM starts again
+    Then the PWM output runs
+    When the break pin is driven low
+    Then the PWM output is low
+    When the break pin is driven high
+    And the PWM starts again
+    Then the PWM output runs
+
   Scenario: The synchronous comparator reads but refuses edge interrupts
     When comparator 1 is open as a synchronous comparator
     Then comp.read answers its output

@@ -81,6 +81,11 @@ def test_break_inputs():
     pass
 
 
+@scenario("comp.feature", "An active low break pin and an active high comparator share a break input")
+def test_shared_break_input():
+    pass
+
+
 @scenario("comp.feature", "The synchronous comparator reads but refuses edge interrupts")
 def test_synchronous():
     pass
@@ -347,8 +352,7 @@ def open_break(fw, ad3, need, comp_cfg):
     return state
 
 
-@given("comparator 1 on break input 2 and an active low break pin, held high, of a running TIM1 CH1", target_fixture="follow")
-def open_both_breaks(fw, ad3, need, comp_cfg):
+def open_pin_and_comparator(fw, ad3, need, comp_cfg, **comparator_break):
     follow, brk = comp_cfg["follow"], comp_cfg["break"]
     state = {
         "w": need.wavegen(follow["inp"]),
@@ -366,11 +370,21 @@ def open_both_breaks(fw, ad3, need, comp_cfg):
         brk=brk["brk"],
         brkpol="low",
         brkfilter=brk["filter"],
-        brk2comp=[follow["index"]],
-        brk2filter=brk["filter"],
+        **comparator_break,
     )
     fw.pwm.duty(brk["timer"], brk["duty"])
     return state
+
+
+@given("comparator 1 on break input 2 and an active low break pin, held high, of a running TIM1 CH1", target_fixture="follow")
+def open_both_breaks(fw, ad3, need, comp_cfg):
+    index, brkfilter = comp_cfg["follow"]["index"], comp_cfg["break"]["filter"]
+    return open_pin_and_comparator(fw, ad3, need, comp_cfg, brk2comp=[index], brk2filter=brkfilter)
+
+
+@given("comparator 1 and an active low break pin, held high, on break input 1 of a running TIM1 CH1", target_fixture="follow")
+def open_shared_break(fw, ad3, need, comp_cfg):
+    return open_pin_and_comparator(fw, ad3, need, comp_cfg, brkcomp=[(comp_cfg["follow"]["index"], "high")])
 
 
 @when("the break pin is driven low")
