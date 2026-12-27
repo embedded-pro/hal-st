@@ -436,6 +436,7 @@ _WB55_FUNCTIONS: dict[str, Table] = {
     "timerChannel2N": _table(i1="PB8 PB14"),
     "timerChannel3N": _table(i1="PB9 PB15"),
     "timerBreak": _table(i1="PA6 PB7 PB12 PC9", i16="PB5", i17="PA10 PB4"),
+    "timerBreak2": _table(i1="PA11 PD8"),
     "lpTimerChannel1": {},
     "lpTimerChannel2": {},
     "lpTimerInput1": _table(i1="PB5 PC0", i2="PB1 PC0 PD12"),
@@ -471,6 +472,7 @@ _WBA55_FUNCTIONS: dict[str, Table] = {
     "timerChannel2N": _table(i1="PA0 PB1"),
     "timerChannel3N": _table(i1="PB0 PB9"),
     "timerBreak": _table(i1="PA2", i16="PB10 PB15", i17="PA15"),
+    "timerBreak2": _table(i1="PB15 PC13"),
     "lpTimerChannel1": _table(i1="PB11", i2="PA11"),
     "lpTimerChannel2": _table(i1="PA8 PA15", i2="PA1"),
     "lpTimerInput1": _table(i1="PA0", i2="PB9"),
@@ -537,6 +539,7 @@ _G474_FUNCTIONS: dict[str, Table] = {
     "timerChannel2N": _table(i1="PA12 PB0 PB14 PE10", i8="PB0 PB4 PC11"),
     "timerChannel3N": _table(i1="PB1 PB9 PB15 PE12 PF0", i8="PB1 PB5 PC12"),
     "timerBreak": _table(i1="PA6 PA14 PA15 PB8 PB10 PB12 PC13 PE15", i8="PA0 PA6 PA10 PB7 PD2", i15="PA9 PC5", i16="PB5", i17="PA10 PB4"),
+    "timerBreak2": _table(i1="PA11 PC3 PE14", i8="PB6 PC9 PD1"),
     "lpTimerChannel1": {},
     "lpTimerChannel2": {},
     "lpTimerInput1": _table(i1="PB5 PC0"),
@@ -808,6 +811,8 @@ _PWM_MODES = ("edge", "edgedown", "center", "centerup", "centerboth")
 _PWM_TRIGGER_OUTPUTS = ("reset", "enable", "update", "oc1", "oc1ref", "oc2ref", "oc3ref", "oc4ref")
 _PWM_BREAK_FILTER_MAX = 15
 _PWM_BREAK_COMPARATOR_MAX = 7
+# COMP5 to COMP7 have no polarity bit in TIMx_AF1 and TIMx_AF2.
+_PWM_BREAK_COMPARATOR_LOW_MAX = 4
 _UART_RECEIVE_CAPACITY = 256
 _UART_TRANSMIT_CAPACITY = 112
 _SPI_CAPACITY = 64
@@ -1316,9 +1321,31 @@ class FakeFirmware(FakeTerminalDevice):
             self.check_function(f"timerChannel{channel}", timer, output.pin)
             self.check_function(f"timerChannel{channel}N", timer, output.npin)
 
+    def _pwm_break(self, options: dict[str, str], prefix: str) -> dict[str, object]:
+        """`ParseBreak`: the keys of one break input, `brk` or `brk2`."""
+        _choice(options, f"{prefix}pol", ("low", "high"), "high")
+        filter_key, comparator_key = f"{prefix}filter", f"{prefix}comp"
+        brkfilter = _number(options[filter_key], 0, _PWM_BREAK_FILTER_MAX) if filter_key in options else None
+        comparators: dict[int, str] = {}
+        entries = _tokens(options[comparator_key]) if comparator_key in options else []
+        if comparator_key in options and not entries:
+            _fail("usage")
+        for entry in entries:
+            number, separator, level = entry.partition(":")
+            if separator and level not in ("low", "high"):
+                _fail("usage")
+            index = _number(number, 1, _PWM_BREAK_COMPARATOR_MAX)
+            if index in comparators:
+                _fail("usage")
+            comparators[index] = level or "high"
+        pin = self.pin(options.get(prefix))
+        if brkfilter is not None and pin is None and not comparators:
+            _fail("usage")
+        return {"pin": pin, "filter": brkfilter, "comparators": comparators, "requested": pin is not None or bool(comparators)}
+
     def _cmd_pwm_open(self, args: list[str], options: dict[str, str]) -> str:
         keys = ("channels", "pins", "freq", "mode", "prescaler", "dead", "inv", "invn", "idle", "idlen", "brk", "brkpol", "brkauto", "sync")
-        _shape(args, options, 1, 1, (*keys, "preload", "brkfilter", "brkcomp", "trgo"))
+        _shape(args, options, 1, 1, (*keys, "preload", "brkfilter", "brkcomp", "brk2", "brk2pol", "brk2filter", "brk2comp", "trgo"))
         timer = self._index("pwm", args[0])
         if not self.timer_exists(timer):
             _fail("range")
@@ -1329,14 +1356,7 @@ class FakeFirmware(FakeTerminalDevice):
         dead = None if options.get("dead", "off") == "off" else _number(options["dead"], 0, expect.PWM_DEAD_MAX_NS)
         flags = {key: _flag(options, key) for key in ("inv", "invn", "idle", "idlen", "brkauto", "sync")}
         preload = _flag(options, "preload", True)
-        brkpol = _choice(options, "brkpol", ("low", "high"), "high")
-        brkfilter = _number(options["brkfilter"], 0, _PWM_BREAK_FILTER_MAX) if "brkfilter" in options else None
-        brkcomp = _number(options["brkcomp"], 1, _PWM_BREAK_COMPARATOR_MAX) if "brkcomp" in options else None
-        brk = self.pin(options.get("brk"))
-        if brkfilter is not None and brk is None and brkcomp is None:
-            _fail("usage")
-        if brkcomp is not None and brkpol == "low":
-            _fail("usage")
+        brk, brk2 = self._pwm_break(options, "brk"), self._pwm_break(options, "brk2")
         outputs = self._pwm_outputs(options)
         # PwmStm asserts a counter mode select instance for every alignment but edgeAligned (PwmStm.cpp:224).
         if mode != "edge" and not expect.timer_has_center_mode(timer):
@@ -1345,25 +1365,37 @@ class FakeFirmware(FakeTerminalDevice):
         if trgo is not None and not expect.timer_has_master_mode(timer):
             _fail("unsupported")
         complementary = any(output.npin is not None for output in outputs)
-        needs_break = complementary or dead is not None or flags["idle"] or flags["idlen"] or brk is not None or brkcomp is not None
+        needs_break = complementary or dead is not None or flags["idle"] or flags["idlen"] or brk["requested"] or brk2["requested"]
         if needs_break and not expect.timer_has_break(timer):
             _fail("unsupported")
-        if brkfilter and not expect.timer_has_break_filter(self.family, timer):
+        if brk["filter"] and not expect.timer_has_break_filter(self.family, timer):
             _fail("unsupported")
-        if brkcomp is not None and self.family != "stm32g474":
+        if brk2["requested"] and not expect.timer_has_break2(timer):
             _fail("unsupported")
+        for index, level in (*brk["comparators"].items(), *brk2["comparators"].items()):
+            if self.family != "stm32g474" or (level == "low" and index > _PWM_BREAK_COMPARATOR_LOW_MAX):
+                _fail("unsupported")
         self._pwm_resolve(timer, outputs)
-        self.check_function("timerBreak", timer, brk)
+        self.check_function("timerBreak", timer, brk["pin"])
+        self.check_function("timerBreak2", timer, brk2["pin"])
         pwmclk = expect.pwm_clock(self.kernel_clock, prescaler)
         counter_max = expect.timer_counter_max(timer)
         alignment = _pwm_alignment(mode)
         if not expect.pwm_fits(pwmclk, freq, alignment, counter_max):
             _fail("range")
         channels = [(output.channel, output.pin, output.npin) for output in outputs]
-        pins = [pin for _, first, second in channels for pin in (first, second)] + [brk]
+        pins = [pin for _, first, second in channels for pin in (first, second)] + [brk["pin"], brk2["pin"]]
         state = {"channels": channels, "freq": freq, "mode": mode, "pwmclk": pwmclk, "counter_max": counter_max, "running": False}
-        state.update(alignment=alignment, dead=dead, brk=brk, brkfilter=brkfilter, brkcomp=brkcomp, sync=flags["sync"], duties=None)
-        state.update(preload=preload, trgo=trgo)
+        state.update(
+            alignment=alignment,
+            dead=dead,
+            brk=brk["pin"],
+            brkfilter=brk["filter"],
+            brkcomp=brk["comparators"],
+            sync=flags["sync"],
+            duties=None,
+        )
+        state.update(preload=preload, trgo=trgo, brk2=brk2["pin"], brk2filter=brk2["filter"], brk2comp=brk2["comparators"])
         self.open_instance("pwm", str(timer), state, pins, timer=timer)
         return f"OK pwmclk={pwmclk}"
 

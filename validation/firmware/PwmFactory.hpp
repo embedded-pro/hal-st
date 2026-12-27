@@ -30,6 +30,7 @@ namespace validation
 
     private:
         static constexpr std::size_t maximumChannels = services::HilPwmCommands::maximumChannels;
+        static constexpr std::size_t maximumBreakComparators = 7;
 
         using Driver = std::variant<std::monostate, hal::PwmStm, hal::SynchronousPwmStm>;
 
@@ -57,6 +58,24 @@ namespace validation
             std::optional<HilPinId> complementaryPin;
         };
 
+        struct BreakRequest
+        {
+            std::optional<HilPinId> pin;
+            bool activeHigh = true;
+            std::optional<uint8_t> filter;
+            infra::BoundedVector<hal::PwmStmBase::BreakSource>::WithMaxSize<maximumBreakComparators> comparators;
+
+            bool Requested() const;
+        };
+
+        struct BreakKeys
+        {
+            const char* pin;
+            const char* polarity;
+            const char* filter;
+            const char* comparators;
+        };
+
         struct Request
         {
             infra::BoundedVector<Output>::WithMaxSize<maximumChannels> outputs;
@@ -68,13 +87,11 @@ namespace validation
             bool complementaryInverted = false;
             bool idleHigh = false;
             bool complementaryIdleHigh = false;
-            std::optional<HilPinId> breakPin;
-            bool breakActiveHigh = true;
+            BreakRequest breakInput;
+            BreakRequest breakInput2;
             bool breakAutomaticOutput = false;
             bool synchronous = false;
             bool preload = true;
-            std::optional<uint8_t> breakFilter;
-            std::optional<uint8_t> breakComparator;
             std::optional<hal::PwmStmBase::TriggerOutput> triggerOutput;
         };
 
@@ -83,6 +100,7 @@ namespace validation
             std::array<hal::GpioPin*, maximumChannels> pins{};
             std::array<hal::GpioPin*, maximumChannels> complementaryPins{};
             hal::GpioPin* breakPin = nullptr;
+            hal::GpioPin* breakPin2 = nullptr;
         };
 
         struct Timing
@@ -93,6 +111,9 @@ namespace validation
 
         services::HilStatus Evaluate(uint8_t timer, const services::HilArguments& arguments, Request& request) const;
         services::HilStatus Parse(const services::HilArguments& arguments, Request& request) const;
+        services::HilStatus ParseBreak(const services::HilArguments& arguments, const BreakKeys& keys, BreakRequest& request) const;
+        static services::HilStatus ParseBreakComparators(infra::BoundedConstString text, BreakRequest& request);
+        static services::HilStatus EvaluateBreak(uint8_t timer, const Request& request);
         services::HilStatus ParseOutputs(const services::HilArguments& arguments, Request& request) const;
         services::HilStatus ParseOutput(infra::BoundedConstString text, Output& output) const;
         services::HilStatus ResolveOutputs(uint8_t timer, Request& request) const;

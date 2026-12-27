@@ -52,21 +52,34 @@ namespace hal
             std::chrono::nanoseconds duration{ 0 };
         };
 
+        // An on-chip signal that breaks the timer without a pin.
+        struct BreakSource
+        {
+            enum class Peripheral : uint8_t
+            {
+                comparator,
+                digitalFilter,
+            };
+
+            Peripheral peripheral{ Peripheral::comparator };
+            uint8_t oneBasedIndex{ 1 };
+
+            // Only comparators 1 to 4 can break on a low level; invert the output of another one in the comparator itself.
+            bool activeHigh{ true };
+        };
+
         struct BreakInput
         {
-            constexpr BreakInput()
+            BreakInput()
             {}
 
+            // The active level of the break pin; each internal source has its own.
             bool activeHigh{ false };
-
-            // When clear, recovery needs an explicit Start(), so a fault cannot silently
-            // re-energise the bridges.
-            bool automaticOutputEnable{ false };
 
             uint8_t filter{ 0 };
 
-            // One-based index of an internal comparator whose high output breaks, with or without a break pin; needs activeHigh.
-            std::optional<uint8_t> comparator;
+            // Any active source breaks, as does the break pin. Each source at most once. Only read during construction.
+            infra::MemoryRange<const BreakSource> sources;
         };
 
         struct Config
@@ -84,6 +97,13 @@ namespace hal
             std::optional<TriggerOutput> triggerOutput;
             std::optional<DeadTime> deadTime;
             std::optional<BreakInput> breakInput;
+
+            // An independent break input with its own flag, on the instances that have one.
+            std::optional<BreakInput> breakInput2;
+
+            // When clear, recovery needs an explicit Start(), so a fault cannot silently
+            // re-energise the bridges. The timer has one setting for both break inputs.
+            bool automaticOutputEnable{ false };
         };
 
         struct ChannelConfig
@@ -108,7 +128,7 @@ namespace hal
         static std::chrono::nanoseconds DecodeDeadTime(uint8_t deadTimeGenerator, uint32_t timerClockFrequency, uint32_t clockDivision = TIM_CLOCKDIVISION_DIV1);
 
     protected:
-        PwmStmBase(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, const Config& config);
+        PwmStmBase(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, GpioPinStm& breakPin2, const Config& config);
         ~PwmStmBase();
 
         void SetBaseFrequencyImpl(Hertz baseFrequency);
@@ -139,8 +159,13 @@ namespace hal
         void ConfigureTriggerOutput();
         void ConfigureChannel(const Channel& channel, const ChannelConfig& config);
         void ConfigureBreakAndDeadTime();
-        void ConfigureBreakInputSources();
-        void ConfigureBreakInputSource(uint32_t source, bool enable);
+        void AddBreakInputs(TIM_BreakDeadTimeConfigTypeDef& init) const;
+        void ClaimBreakPins(uint8_t timerOneBasedIndex, GpioPinStm& breakPinToUse, GpioPinStm& breakPin2ToUse);
+        bool HasBreakSourceSelection() const;
+        void ForgetBreakSources();
+        void ConfigureBreakSources();
+        void ConfigureBreakSources(uint32_t line, const std::optional<BreakInput>& input, bool hasPin);
+        void ConfigureBreakSource(uint32_t line, uint32_t source, bool enable, bool activeHigh);
         void DisableOutputs();
         CompareScale Scale() const;
         void SetDutyCycle(Channel& channel, DutyCycle dutyCycle, const CompareScale& scale);
@@ -156,6 +181,7 @@ namespace hal
         TIM_HandleTypeDef handle{};
         infra::BoundedVector<Channel>::WithMaxSize<maxChannels> channels;
         std::optional<PeripheralPinStm> breakPin;
+        std::optional<PeripheralPinStm> breakPin2;
     };
 
     // The Start() overload used must match the number of channels constructed.
@@ -169,6 +195,8 @@ namespace hal
     public:
         PwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, const Config& config = Config());
         PwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, const Config& config = Config());
+        // Either pin may be dummyPinStm.
+        PwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, GpioPinStm& breakPin2, const Config& config = Config());
 
         void SetBaseFrequency(Hertz baseFrequency) override;
         void Start(DutyCycle globalDutyCycle) override;

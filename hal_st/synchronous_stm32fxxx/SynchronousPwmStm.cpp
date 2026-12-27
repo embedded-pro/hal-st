@@ -6,11 +6,15 @@
 namespace hal
 {
     SynchronousPwmStm::SynchronousPwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, const Config& config)
-        : PwmStmBase(timerOneBasedIndex, channels, dummyPinStm, config)
+        : PwmStmBase(timerOneBasedIndex, channels, dummyPinStm, dummyPinStm, config)
     {}
 
     SynchronousPwmStm::SynchronousPwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, const Config& config)
-        : PwmStmBase(timerOneBasedIndex, channels, breakPin, config)
+        : PwmStmBase(timerOneBasedIndex, channels, breakPin, dummyPinStm, config)
+    {}
+
+    SynchronousPwmStm::SynchronousPwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, GpioPinStm& breakPin2, const Config& config)
+        : PwmStmBase(timerOneBasedIndex, channels, breakPin, breakPin2, config)
     {}
 
     void SynchronousPwmStm::SetBaseFrequency(Hertz baseFrequency)

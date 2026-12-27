@@ -1558,11 +1558,12 @@ tests:
       duty: 30
       level_v: 1.5
       edge_s: 2.0e-6
-    # COMP1 breaks TIM1 CH1 (PA8, DIO4).
+    # COMP1 breaks TIM1 CH1 (PA8, DIO4); `brk` is the break pin (PA15, DIO3).
     break:
       threshold: vref/2
       timer: 1
       pin: tim1ch1
+      brk: tim1bkin
       frequency: 10000
       duty: 30
       filter: 9

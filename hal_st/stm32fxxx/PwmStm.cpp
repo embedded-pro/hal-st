@@ -29,6 +29,7 @@ namespace
     };
 
     constexpr uint32_t maximumDeadTimeTicks = 1008;
+    constexpr uint32_t maximumBreakFilter = 15;
 
     uint8_t VerifiedTimerIndex(uint8_t oneBasedIndex)
     {
@@ -115,6 +116,66 @@ namespace
         return false;
     }
 
+    bool HasBreakInput2([[maybe_unused]] const TIM_TypeDef* instance)
+    {
+#if defined(TIM_BDTR_BK2E)
+        return IS_TIM_BKIN2_INSTANCE(instance);
+#else
+        return false;
+#endif
+    }
+
+#if defined(TIM_BREAKINPUTSOURCE_BKIN)
+    using BreakPeripheral = hal::PwmStmBase::BreakSource::Peripheral;
+
+    constexpr uint8_t comparatorsWithBreakPolarity = 4;
+
+    // Not the size of peripheralComp: only the G4 pin data describes the comparators.
+#if defined(COMP7)
+    constexpr std::size_t numberOfComparators = 7;
+#elif defined(COMP4)
+    constexpr std::size_t numberOfComparators = 4;
+#elif defined(COMP3)
+    constexpr std::size_t numberOfComparators = 3;
+#elif defined(COMP2)
+    constexpr std::size_t numberOfComparators = 2;
+#elif defined(COMP1)
+    constexpr std::size_t numberOfComparators = 1;
+#else
+    constexpr std::size_t numberOfComparators = 0;
+#endif
+
+    std::size_t NumberOfBreakSources(BreakPeripheral peripheral)
+    {
+        if (peripheral == BreakPeripheral::comparator)
+            return numberOfComparators;
+#if defined(TIM_BREAKINPUTSOURCE_DFSDM1) && defined(DFSDM1_Channel0)
+        if (peripheral == BreakPeripheral::digitalFilter)
+            return 1;
+#endif
+        return 0;
+    }
+
+    uint32_t HalBreakSource(BreakPeripheral peripheral, [[maybe_unused]] std::size_t oneBasedIndex)
+    {
+#if defined(TIM_BREAKINPUTSOURCE_COMP1)
+        if (peripheral == BreakPeripheral::comparator)
+            return TIM_BREAKINPUTSOURCE_COMP1 << (oneBasedIndex - 1);
+#endif
+#if defined(TIM_BREAKINPUTSOURCE_DFSDM1)
+        if (peripheral == BreakPeripheral::digitalFilter)
+            return TIM_BREAKINPUTSOURCE_DFSDM1;
+#endif
+        static_cast<void>(peripheral);
+        return 0;
+    }
+
+    bool HasBreakPolarity(const hal::PwmStmBase::BreakSource& source)
+    {
+        return source.peripheral == BreakPeripheral::comparator && source.oneBasedIndex <= comparatorsWithBreakPolarity;
+    }
+#endif
+
     // F4/F7/H5 can select TIMPRE, under which the kernel clock reaches HCLK for APB
     // divisions up to four instead of the usual twice-PCLK.
     bool TimerPrescalerSelected()
@@ -196,7 +257,7 @@ namespace hal
             complementaryPin.emplace(config.complementaryPin, ComplementaryChannelPinConfig(config.channel - 1), timerOneBasedIndex);
     }
 
-    PwmStmBase::PwmStmBase(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channelConfigs, GpioPinStm& breakPinToUse, const Config& config)
+    PwmStmBase::PwmStmBase(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channelConfigs, GpioPinStm& breakPinToUse, GpioPinStm& breakPin2ToUse, const Config& config)
         : timerIndex(VerifiedTimerIndex(timerOneBasedIndex))
         , config(config)
     {
@@ -215,16 +276,13 @@ namespace hal
             channels.emplace_back(timerOneBasedIndex, channelConfig);
         }
 
-        if (&breakPinToUse != &dummyPinStm)
-        {
-            really_assert(config.breakInput && IS_TIM_BREAK_INSTANCE(instance));
-            breakPin.emplace(breakPinToUse, PinConfigTypeStm::timerBreak, timerOneBasedIndex);
-        }
+        ClaimBreakPins(timerOneBasedIndex, breakPinToUse, breakPin2ToUse);
 
         really_assert(config.alignment == Alignment::edgeAligned || IS_TIM_COUNTER_MODE_SELECT_INSTANCE(instance));
-        really_assert((!config.deadTime && !config.breakInput && !idleStateRequested) || IS_TIM_BREAK_INSTANCE(instance));
 
-        offStateControl = config.deadTime || config.breakInput || idleStateRequested;
+        offStateControl = config.deadTime || config.breakInput || config.breakInput2 || idleStateRequested;
+        really_assert(!offStateControl || IS_TIM_BREAK_INSTANCE(instance));
+        really_assert(!config.breakInput2 || HasBreakInput2(instance));
 
         EnableClockTimer(timerIndex);
         handle.Instance = instance;
@@ -244,7 +302,7 @@ namespace hal
         if (IS_TIM_BREAK_INSTANCE(instance))
             ConfigureBreakAndDeadTime();
 
-        ConfigureBreakInputSources();
+        ForgetBreakSources();
     }
 
     PwmStmBase::~PwmStmBase()
@@ -253,6 +311,21 @@ namespace hal
         DisableOutputs();
         HAL_TIM_PWM_DeInit(&handle);
         DisableClockTimer(timerIndex);
+    }
+
+    void PwmStmBase::ClaimBreakPins(uint8_t timerOneBasedIndex, GpioPinStm& breakPinToUse, GpioPinStm& breakPin2ToUse)
+    {
+        if (&breakPinToUse != &dummyPinStm)
+        {
+            really_assert(config.breakInput);
+            breakPin.emplace(breakPinToUse, PinConfigTypeStm::timerBreak, timerOneBasedIndex);
+        }
+
+        if (&breakPin2ToUse != &dummyPinStm)
+        {
+            really_assert(config.breakInput2);
+            breakPin2.emplace(breakPin2ToUse, PinConfigTypeStm::timerBreak2, timerOneBasedIndex);
+        }
     }
 
     void PwmStmBase::ConfigureTimeBase()
@@ -324,6 +397,10 @@ namespace hal
         auto result = HAL_TIMEx_ConfigBreakDeadTime(&handle, &disarmed);
         really_assert(result == HAL_OK);
 
+        // Before the break is armed: a source at its inactive level would otherwise latch the
+        // break flag until its polarity is set.
+        ConfigureBreakSources();
+
         TIM_BreakDeadTimeConfigTypeDef init{};
 
         // The LOCK bits are write-once until reset; any other level would freeze BDTR for
@@ -331,72 +408,119 @@ namespace hal
         init.LockLevel = TIM_LOCKLEVEL_OFF;
 
         // The idle levels only reach the pins while the timer keeps controlling them after
-        // MOE clears, which is what the off-state selections enable.
+        // MOE clears, which is what the off-state selections enable. Break input 2 needs them to act at all.
         init.OffStateRunMode = offStateControl ? TIM_OSSR_ENABLE : TIM_OSSR_DISABLE;
         init.OffStateIDLEMode = offStateControl ? TIM_OSSI_ENABLE : TIM_OSSI_DISABLE;
         init.DeadTime = config.deadTime ? EncodeDeadTime(config.deadTime->duration, TimerClockFrequency(), handle.Init.ClockDivision) : 0;
-
-        if (config.breakInput)
-        {
-            init.BreakState = TIM_BREAK_ENABLE;
-            init.BreakPolarity = config.breakInput->activeHigh ? TIM_BREAKPOLARITY_HIGH : TIM_BREAKPOLARITY_LOW;
-            init.BreakFilter = std::min<uint32_t>(config.breakInput->filter, 0xf);
-            init.AutomaticOutput = config.breakInput->automaticOutputEnable ? TIM_AUTOMATICOUTPUT_ENABLE : TIM_AUTOMATICOUTPUT_DISABLE;
-        }
-        else
-        {
-            init.BreakState = TIM_BREAK_DISABLE;
-            init.BreakPolarity = TIM_BREAKPOLARITY_LOW;
-            init.BreakFilter = 0;
-            init.AutomaticOutput = TIM_AUTOMATICOUTPUT_DISABLE;
-        }
-
-#if defined(TIM_BDTR_BK2E)
-        init.Break2State = TIM_BREAK2_DISABLE;
-        init.Break2Polarity = TIM_BREAK2POLARITY_LOW;
-        init.Break2Filter = 0;
-#endif
+        AddBreakInputs(init);
 
         result = HAL_TIMEx_ConfigBreakDeadTime(&handle, &init);
         really_assert(result == HAL_OK);
     }
 
-    void PwmStmBase::ConfigureBreakInputSources()
+    void PwmStmBase::AddBreakInputs(TIM_BreakDeadTimeConfigTypeDef& init) const
     {
-        const auto comparator = config.breakInput ? config.breakInput->comparator : std::nullopt;
-        really_assert(!comparator || config.breakInput->activeHigh);
+        // Without a break input, automatic output enable would set MOE behind Start's back.
+        if (config.automaticOutputEnable && (config.breakInput || config.breakInput2))
+            init.AutomaticOutput = TIM_AUTOMATICOUTPUT_ENABLE;
 
-#if defined(TIM_BREAKINPUTSOURCE_BKIN)
-        really_assert((!breakPin && !comparator) || IS_TIM_BREAKSOURCE_INSTANCE(handle.Instance));
+        // A disabled source reads low and any source at the break input's active level breaks, so
+        // with a source selection the break input is active high and each source inverts its own level.
+        const auto activeHigh = [this](const BreakInput& input)
+        {
+            return HasBreakSourceSelection() || input.activeHigh;
+        };
 
-        if (!IS_TIM_BREAKSOURCE_INSTANCE(handle.Instance))
-            return;
+        if (config.breakInput)
+        {
+            init.BreakState = TIM_BREAK_ENABLE;
+            init.BreakPolarity = activeHigh(*config.breakInput) ? TIM_BREAKPOLARITY_HIGH : TIM_BREAKPOLARITY_LOW;
+            init.BreakFilter = std::min<uint32_t>(config.breakInput->filter, maximumBreakFilter);
+        }
 
-        ConfigureBreakInputSource(TIM_BREAKINPUTSOURCE_BKIN, breakPin || !comparator);
-#endif
-
-#if defined(TIM_BREAKINPUTSOURCE_COMP1) && defined(HAS_PERIPHERAL_COMP)
-        really_assert(!comparator || (*comparator >= 1 && *comparator <= peripheralComp.size()));
-
-        for (uint8_t index = 1; index <= peripheralComp.size(); ++index)
-            ConfigureBreakInputSource(TIM_BREAKINPUTSOURCE_COMP1 << (index - 1), comparator == index);
-#else
-        really_assert(!comparator);
+#if defined(TIM_BDTR_BK2E)
+        if (config.breakInput2)
+        {
+            init.Break2State = TIM_BREAK2_ENABLE;
+            init.Break2Polarity = activeHigh(*config.breakInput2) ? TIM_BREAK2POLARITY_HIGH : TIM_BREAK2POLARITY_LOW;
+            init.Break2Filter = std::min<uint32_t>(config.breakInput2->filter, maximumBreakFilter);
+        }
 #endif
     }
 
-    void PwmStmBase::ConfigureBreakInputSource([[maybe_unused]] uint32_t source, [[maybe_unused]] bool enable)
+    bool PwmStmBase::HasBreakSourceSelection() const
     {
 #if defined(TIM_BREAKINPUTSOURCE_BKIN)
-        // BDTR.BKE alone only arms the reaction; each source is a separate mux input, the external pin
-        // enabled out of reset. The source polarity inverts ahead of BDTR.BKP, so it stays
-        // non-inverted (the HAL's POLARITY_HIGH) and BKP alone selects the active level.
+        // Not IS_TIM_BREAKSOURCE_INSTANCE: on H7 it leaves out TIM15 to TIM17, which have the selection in AF1.
+        return IS_TIM_BREAK_INSTANCE(handle.Instance);
+#else
+        return false;
+#endif
+    }
+
+    void PwmStmBase::ForgetBreakSources()
+    {
+        // They refer to the caller's storage, which only has to outlive the construction.
+        if (config.breakInput)
+            config.breakInput->sources = {};
+        if (config.breakInput2)
+            config.breakInput2->sources = {};
+    }
+
+    void PwmStmBase::ConfigureBreakSources()
+    {
+        if (!HasBreakSourceSelection())
+        {
+            really_assert(!config.breakInput || config.breakInput->sources.empty());
+            really_assert(!config.breakInput2 || config.breakInput2->sources.empty());
+            return;
+        }
+
+#if defined(TIM_BREAKINPUTSOURCE_BKIN)
+        ConfigureBreakSources(TIM_BREAKINPUT_BRK, config.breakInput, breakPin.has_value());
+
+        if (HasBreakInput2(handle.Instance))
+            ConfigureBreakSources(TIM_BREAKINPUT_BRK2, config.breakInput2, breakPin2.has_value());
+#endif
+    }
+
+    void PwmStmBase::ConfigureBreakSources([[maybe_unused]] uint32_t line, [[maybe_unused]] const std::optional<BreakInput>& input, [[maybe_unused]] bool hasPin)
+    {
+#if defined(TIM_BREAKINPUTSOURCE_BKIN)
+        const auto sources = input ? input->sources : infra::MemoryRange<const BreakSource>();
+
+        // Without any other source the pin stays selected, as out of reset.
+        ConfigureBreakSource(line, TIM_BREAKINPUTSOURCE_BKIN, hasPin || sources.empty(), !input || input->activeHigh);
+
+        for (auto peripheral : { BreakPeripheral::comparator, BreakPeripheral::digitalFilter })
+            for (std::size_t index = 1; index <= NumberOfBreakSources(peripheral); ++index)
+                ConfigureBreakSource(line, HalBreakSource(peripheral, index), false, true);
+
+        uint32_t selected = 0;
+        for (const auto& source : sources)
+        {
+            really_assert(source.oneBasedIndex >= 1 && source.oneBasedIndex <= NumberOfBreakSources(source.peripheral));
+            really_assert(source.activeHigh || HasBreakPolarity(source));
+
+            // A second entry for a source would replace the active level of the first.
+            const auto halSource = HalBreakSource(source.peripheral, source.oneBasedIndex);
+            really_assert((selected & halSource) == 0);
+            selected |= halSource;
+
+            ConfigureBreakSource(line, halSource, true, source.activeHigh);
+        }
+#endif
+    }
+
+    void PwmStmBase::ConfigureBreakSource([[maybe_unused]] uint32_t line, [[maybe_unused]] uint32_t source, [[maybe_unused]] bool enable, [[maybe_unused]] bool activeHigh)
+    {
+#if defined(TIM_BREAKINPUTSOURCE_BKIN)
         TIMEx_BreakInputConfigTypeDef input{};
         input.Source = source;
         input.Enable = enable ? TIM_BREAKINPUTSOURCE_ENABLE : TIM_BREAKINPUTSOURCE_DISABLE;
-        input.Polarity = TIM_BREAKINPUTSOURCE_POLARITY_HIGH;
+        input.Polarity = activeHigh ? TIM_BREAKINPUTSOURCE_POLARITY_HIGH : TIM_BREAKINPUTSOURCE_POLARITY_LOW;
 
-        auto result = HAL_TIMEx_ConfigBreakInput(&handle, TIM_BREAKINPUT_BRK, &input);
+        auto result = HAL_TIMEx_ConfigBreakInput(&handle, line, &input);
         really_assert(result == HAL_OK);
 #endif
     }
@@ -559,11 +683,15 @@ namespace hal
     }
 
     PwmStm::PwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, const Config& config)
-        : PwmStmBase(timerOneBasedIndex, channels, dummyPinStm, config)
+        : PwmStmBase(timerOneBasedIndex, channels, dummyPinStm, dummyPinStm, config)
     {}
 
     PwmStm::PwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, const Config& config)
-        : PwmStmBase(timerOneBasedIndex, channels, breakPin, config)
+        : PwmStmBase(timerOneBasedIndex, channels, breakPin, dummyPinStm, config)
+    {}
+
+    PwmStm::PwmStm(uint8_t timerOneBasedIndex, infra::MemoryRange<const ChannelConfig> channels, GpioPinStm& breakPin, GpioPinStm& breakPin2, const Config& config)
+        : PwmStmBase(timerOneBasedIndex, channels, breakPin, breakPin2, config)
     {}
 
     void PwmStm::SetBaseFrequency(Hertz baseFrequency)

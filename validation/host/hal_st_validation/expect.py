@@ -20,6 +20,7 @@ PwmMode = Literal["edge", "center"]
 # TIM17 one channel, all three with a complementary output and break.
 TIMERS_32BIT = frozenset({2, 5})
 BREAK_TIMERS = frozenset({1, 8, 15, 16, 17, 20})
+BREAK2_TIMERS = frozenset({1, 8, 20})
 BREAK_FILTER_TIMERS = {
     "stm32wb55": frozenset({1}),
     "stm32wba55": frozenset({1, 16, 17}),
@@ -48,6 +49,11 @@ def timer_counter_max(timer: int) -> int:
 def timer_has_break(timer: int) -> bool:
     """Complementary outputs, dead time, idle levels and the break input need a timer with a break function."""
     return timer in BREAK_TIMERS
+
+
+def timer_has_break2(timer: int) -> bool:
+    """`IS_TIM_BKIN2_INSTANCE`: the advanced-control timers."""
+    return timer in BREAK2_TIMERS
 
 
 def timer_has_break_filter(family: str, timer: int) -> bool:

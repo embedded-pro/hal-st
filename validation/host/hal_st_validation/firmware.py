@@ -20,6 +20,7 @@ Level = Literal[0, 1]
 Edge = Literal["rising", "falling", "both", "off"]
 Drive = Literal["low", "medium", "fast", "high"]
 PwmOutput = Pin | None | tuple[Pin | None, Pin | None]
+BreakComparators = Sequence[int | tuple[int, Literal["low", "high"]]]
 PwmMode = Literal["edge", "edgedown", "center", "centerup", "centerboth"]
 TriggerOutput = Literal["reset", "enable", "update", "oc1", "oc1ref", "oc2ref", "oc3ref", "oc4ref"]
 
@@ -159,12 +160,17 @@ class Pwm(_Group):
         sync: bool | None = None,
         preload: bool | None = None,
         brkfilter: int | None = None,
-        brkcomp: int | None = None,
+        brkcomp: BreakComparators | None = None,
+        brk2: Pin | None = None,
+        brk2pol: Literal["low", "high"] | None = None,
+        brk2filter: int | None = None,
+        brk2comp: BreakComparators | None = None,
         trgo: TriggerOutput | None = None,
     ) -> int:
         """Returns `pwmclk`. A `pins` entry is the channel output, `(output, complementary)` or None (`-`); a None
         inside the tuple leaves that position unused (`-:PA7` drives only CH1N). `brkfilter` (0..15) needs `brk`
-        or `brkcomp`, the comparator whose high output breaks; `trgo` selects the trigger output an `adc.open trgo=` sequence runs on."""
+        or `brkcomp`, the comparators that break, each an index (high output) or `(index, level)`; `brk2...` are the same
+        for break input 2. `trgo` selects the trigger output an `adc.open trgo=` sequence runs on."""
         response = self._cmd(
             "open",
             timer,
@@ -184,7 +190,11 @@ class Pwm(_Group):
             sync=sync,
             preload=preload,
             brkfilter=brkfilter,
-            brkcomp=brkcomp,
+            brkcomp=self._break_comparators(brkcomp),
+            brk2=self._pin(brk2),
+            brk2pol=brk2pol,
+            brk2filter=brk2filter,
+            brk2comp=self._break_comparators(brk2comp),
             trgo=trgo,
         )
         self._fw.track(("pwm", timer), "pwm.close", timer)
@@ -195,6 +205,11 @@ class Pwm(_Group):
             first, second = entry
             return f"{self._pin_or_dash(first)}:{self._pin_or_dash(second)}"
         return self._pin_or_dash(entry)
+
+    def _break_comparators(self, comparators: BreakComparators | None) -> list[str] | None:
+        if comparators is None:
+            return None
+        return [f"{entry[0]}:{entry[1]}" if isinstance(entry, tuple) else str(entry) for entry in comparators]
 
     def _pin_or_dash(self, pin: Pin | None) -> str:
         return "-" if pin is None else self._fw.pin(pin)
