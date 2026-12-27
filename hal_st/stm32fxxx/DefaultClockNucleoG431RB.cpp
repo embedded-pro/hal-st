@@ -17,6 +17,9 @@ void ConfigureDefaultClockNucleo431RB()
     RCC_OscInitTypeDef RCC_OscInitStruct = { 0 };
     RCC_ClkInitTypeDef RCC_ClkInitStruct = { 0 };
 
+    // Off out of reset, and the voltage scaling is lost without it
+    __HAL_RCC_PWR_CLK_ENABLE();
+
     // Configure the main internal regulator output voltage
     HAL_PWREx_ControlVoltageScaling(PWR_REGULATOR_VOLTAGE_SCALE1_BOOST);
 
