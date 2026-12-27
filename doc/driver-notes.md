@@ -76,9 +76,13 @@ Family and driver facts that the code alone does not show. Read the section of a
 ## PWM (`PwmStm`)
 
 - With off-state control (a dead time, a break input or an idle level requested high), `Stop` clears CEN and MOE but keeps the channel enables, so the timer goes on driving the idle levels, low unless requested otherwise: a bridge's gate inputs stay off instead of floating. Without it, `Stop` releases the outputs as before.
-- `BreakInput::comparator` routes an internal comparator to the break input without a pin (AF1.BKCMPxE through `HAL_TIMEx_ConfigBreakInput`). The sources share BKP, so it needs `activeHigh`. Without a break pin, the BKIN source is off. All sources are written at construction, as AF1 keeps them otherwise.
-- A break clears MOE, but the next `Start` sets it again. An application that latches a trip reads the break flag before `Start`.
-- The comparator break has not run on a board yet.
+- `Config::breakInput` is BRK and `Config::breakInput2` is BRK2 (F7, G0, G4, H5, H7, WB, WBA; advanced timers only). Each has its own pin, filter, sources and flag (BIF, B2IF). Put faults that the application must tell apart on different break inputs. AOE is one bit for both: `Config::automaticOutputEnable`.
+- `BreakInput::sources` routes internal signals to a break input (`HAL_TIMEx_ConfigBreakInput`): comparators (G0, G4, H5, H7, WB, WBA, on the parts that have them) and the DFSDM1 watchdog (F7, H7). Any number of sources and the break pin can share one break input. F4 has no source selection: a break pin only.
+- Each source and the break pin have their own active level. The sources are ORed ahead of BKP, so the driver sets BKP high and inverts at the source (BKINP, BKCMPxP). F4 has no source inversion, so BKP follows the pin.
+- G4 COMP5 to COMP7 and DFSDM1 have no polarity bit: `activeHigh = false` asserts. Invert the output in `ComparatorStm`.
+- Without a break pin, the BKIN source is off if the break input has another source. All sources are written at construction, as AF1 and AF2 keep them otherwise. They are written before BKE is set: an active low pin would latch BIF.
+- A break clears MOE, but the next `Start` sets it again. An application that latches a trip reads the break flag before `Start`. The application owns BIF and B2IF: the driver never clears them, so that a new construction does not lose a trip. Clear them after the fault is handled.
+- The comparator break, the source inversion and break input 2 have not run on a board yet.
 
 ## DCMI camera capture (`DcmiStm`)
 

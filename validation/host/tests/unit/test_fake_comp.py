@@ -110,9 +110,42 @@ def test_unsupported_off_the_g474(family):
 
 def test_comparator_breaks_a_pwm():
     terminal, fake, fw = make()
-    fw.pwm.open(1, channels=[1], brkfilter=7, brkcomp=3)
-    assert fake.opened[("pwm", "1")]["brkcomp"] == 3
+    fw.pwm.open(1, channels=[1], brkfilter=7, brkcomp=[3])
+    assert fake.opened[("pwm", "1")]["brkcomp"] == {3: "high"}
     fw.pwm.close(1)
     assert reason(terminal, "pwm.open 1 channels=1 brkcomp=8") == "range"
-    assert reason(terminal, "pwm.open 1 channels=1 brkcomp=3 brkpol=low") == "usage"
     assert reason(terminal, "pwm.open 2 channels=1 brkcomp=3") == "unsupported"
+
+
+def test_break_inputs_combine_sources_of_either_polarity():
+    _, fake, fw = make()
+    fw.pwm.open(1, channels=[1], brk="tim1bkin", brkpol="low", brkcomp=[3, (1, "low")], brk2comp=[4], brk2filter=2)
+    state = fake.opened[("pwm", "1")]
+    assert (state["brk"], state["brkcomp"], state["brk2comp"], state["brk2filter"]) == ("PA15", {3: "high", 1: "low"}, {4: "high"}, 2)
+    assert fake.received[-1] == "pwm.open 1 channels=1 brk=PA15 brkpol=low brkcomp=3,1:low brk2filter=2 brk2comp=4"
+    fw.pwm.close(1)
+
+
+@pytest.mark.parametrize(
+    ("options", "expected"),
+    [
+        ("brkcomp=1,1", "usage"),
+        ("brkcomp=1:sideways", "usage"),
+        ("brkcomp=1,", "ok"),
+        ("brkcomp=,", "usage"),
+        ("brkcomp=4:low", "ok"),
+        ("brkcomp=5:high", "ok"),
+        ("brkcomp=5:low", "unsupported"),
+        ("brk2=PA11 brk2pol=low", "ok"),
+        ("brk2=PA15", "pin"),
+        ("brk2filter=2", "usage"),
+    ],
+)
+def test_break_input_arguments(options, expected):
+    terminal, _, _ = make()
+    assert reason(terminal, f"pwm.open 1 channels=1 {options}") == expected
+
+
+def test_break_input_2_needs_an_advanced_timer():
+    terminal, _, _ = make()
+    assert reason(terminal, "pwm.open 16 channels=1 brk2comp=1") == "unsupported"

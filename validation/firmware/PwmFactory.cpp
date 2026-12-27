@@ -23,9 +23,8 @@ namespace validation
         constexpr uint32_t maximumPrescaler = 0xffff;
         constexpr uint32_t maximumDeadTimeNs = 1000000;
         constexpr uint32_t maximumBreakFilter = 15;
-        constexpr uint32_t maximumBreakComparator = 7;
 
-        constexpr std::array<const char*, 18> openKeys{ { "channels", "pins", "freq", "mode", "prescaler", "dead", "inv", "invn", "idle", "idlen", "brk", "brkpol", "brkauto", "sync", "preload", "brkfilter", "brkcomp", "trgo" } };
+        constexpr std::array<const char*, 22> openKeys{ { "channels", "pins", "freq", "mode", "prescaler", "dead", "inv", "invn", "idle", "idlen", "brk", "brkpol", "brkauto", "sync", "preload", "brkfilter", "brkcomp", "brk2", "brk2pol", "brk2filter", "brk2comp", "trgo" } };
 
         constexpr std::array<HilChoice<Alignment>, 5> alignments{ {
             { "edge", Alignment::edgeAligned },
@@ -77,13 +76,22 @@ namespace validation
             return hal::peripheralTimer[timer - 1];
         }
 
-        bool HasComparator([[maybe_unused]] uint8_t comparator)
+        // COMP5 to COMP7 have no polarity bit in TIMx_AF1 and TIMx_AF2
+        bool SupportsBreakSource([[maybe_unused]] const hal::PwmStmBase::BreakSource& source)
         {
 #if defined(HAS_PERIPHERAL_COMP)
-            return comparator <= hal::peripheralComp.size();
+            return source.oneBasedIndex <= hal::peripheralComp.size() && (source.activeHigh || source.oneBasedIndex <= 4);
 #else
             return false;
 #endif
+        }
+
+        void Configure(std::optional<hal::PwmStmBase::BreakInput>& input, bool activeHigh, uint8_t filter, infra::MemoryRange<const hal::PwmStmBase::BreakSource> sources)
+        {
+            input.emplace();
+            input->activeHigh = activeHigh;
+            input->filter = filter;
+            input->sources = sources;
         }
 
         bool HasChannel(uint8_t timer, uint8_t channel)
@@ -278,24 +286,39 @@ namespace validation
         if (request.triggerOutput && !IS_TIM_MASTER_INSTANCE(Instance(timer)))
             return HilStatus::unsupported;
 
-        if ((complementary || request.deadTime || request.idleHigh || request.complementaryIdleHigh || request.breakPin || request.breakComparator) && !IS_TIM_BREAK_INSTANCE(Instance(timer)))
+        if ((complementary || request.deadTime || request.idleHigh || request.complementaryIdleHigh || request.breakInput.Requested() || request.breakInput2.Requested()) && !IS_TIM_BREAK_INSTANCE(Instance(timer)))
             return HilStatus::unsupported;
 
-        if (request.breakFilter.value_or(0) != 0 && std::ranges::find(board::breakFilterTimers, timer) == board::breakFilterTimers.end())
-            return HilStatus::unsupported;
-
-        if (request.breakComparator && !HasComparator(*request.breakComparator))
-            return HilStatus::unsupported;
+        status = EvaluateBreak(timer, request);
+        if (status != HilStatus::done)
+            return status;
 
         status = ResolveOutputs(timer, request);
         if (status != HilStatus::done)
             return status;
 
-        if (request.breakPin && !SupportsFunction(*request.breakPin, hal::PinConfigTypeStm::timerBreak, timer))
+        if (request.breakInput.pin && !SupportsFunction(*request.breakInput.pin, hal::PinConfigTypeStm::timerBreak, timer))
+            return HilStatus::pin;
+
+        if (request.breakInput2.pin && !SupportsFunction(*request.breakInput2.pin, hal::PinConfigTypeStm::timerBreak2, timer))
             return HilStatus::pin;
 
         if (!ValidFrequency(timer, CounterClock(timer, request.prescaler), IsCenterAligned(request.alignment), request.frequency))
             return HilStatus::range;
+
+        return HilStatus::done;
+    }
+
+    HilStatus PwmFactoryStm::EvaluateBreak(uint8_t timer, const Request& request)
+    {
+        if (request.breakInput.filter.value_or(0) != 0 && std::ranges::find(board::breakFilterTimers, timer) == board::breakFilterTimers.end())
+            return HilStatus::unsupported;
+
+        if (request.breakInput2.Requested() && !IS_TIM_BKIN2_INSTANCE(Instance(timer)))
+            return HilStatus::unsupported;
+
+        if (!std::ranges::all_of(request.breakInput.comparators, SupportsBreakSource) || !std::ranges::all_of(request.breakInput2.comparators, SupportsBreakSource))
+            return HilStatus::unsupported;
 
         return HilStatus::done;
     }
@@ -323,33 +346,68 @@ namespace validation
         arguments.Flag("brkauto", request.breakAutomaticOutput, status);
         arguments.Flag("sync", request.synchronous, status);
         arguments.Flag("preload", request.preload, status);
-        arguments.Select("brkpol", request.breakActiveHigh, breakPolarities, status);
 
-        if (arguments.Has("brkfilter"))
-        {
-            uint32_t filter = 0;
-            arguments.Number("brkfilter", filter, 0, maximumBreakFilter, status);
-            request.breakFilter = static_cast<uint8_t>(filter);
-        }
-
-        if (arguments.Has("brkcomp"))
-        {
-            uint32_t comparator = 0;
-            arguments.Number("brkcomp", comparator, 1, maximumBreakComparator, status);
-            request.breakComparator = static_cast<uint8_t>(comparator);
-        }
-
-        arguments.Pin("brk", naming, request.breakPin, status);
+        if (status == HilStatus::done)
+            status = ParseBreak(arguments, { "brk", "brkpol", "brkfilter", "brkcomp" }, request.breakInput);
+        if (status == HilStatus::done)
+            status = ParseBreak(arguments, { "brk2", "brk2pol", "brk2filter", "brk2comp" }, request.breakInput2);
         if (status != HilStatus::done)
             return status;
 
-        if (request.breakFilter && !request.breakPin && !request.breakComparator)
-            return HilStatus::usage;
-
-        if (request.breakComparator && !request.breakActiveHigh)
-            return HilStatus::usage;
-
         return ParseOutputs(arguments, request);
+    }
+
+    HilStatus PwmFactoryStm::ParseBreak(const services::HilArguments& arguments, const BreakKeys& keys, BreakRequest& request) const
+    {
+        HilStatus status = HilStatus::done;
+        arguments.Select(keys.polarity, request.activeHigh, breakPolarities, status);
+
+        if (arguments.Has(keys.filter))
+        {
+            uint32_t filter = 0;
+            arguments.Number(keys.filter, filter, 0, maximumBreakFilter, status);
+            request.filter = static_cast<uint8_t>(filter);
+        }
+
+        if (auto comparators = arguments.Key(keys.comparators); comparators && status == HilStatus::done)
+            status = ParseBreakComparators(*comparators, request);
+
+        arguments.Pin(keys.pin, naming, request.pin, status);
+        if (status != HilStatus::done)
+            return status;
+
+        return request.filter && !request.Requested() ? HilStatus::usage : HilStatus::done;
+    }
+
+    HilStatus PwmFactoryStm::ParseBreakComparators(infra::BoundedConstString text, BreakRequest& request)
+    {
+        infra::Tokenizer tokens(text, ',');
+
+        for (std::size_t i = 0; i != tokens.Size(); ++i)
+        {
+            const auto entry = tokens.Token(i);
+            const auto separator = entry.find(':');
+            const auto comparator = services::HilArguments::ParseNumber(entry.substr(0, separator));
+            const auto activeHigh = separator == infra::BoundedConstString::npos ? std::optional<bool>(true) : services::HilArguments::ParseChoice(entry.substr(separator + 1), breakPolarities);
+            if (!comparator || !activeHigh)
+                return HilStatus::usage;
+
+            if (*comparator < 1 || *comparator > maximumBreakComparators)
+                return HilStatus::range;
+
+            const auto index = static_cast<uint8_t>(*comparator);
+            if (std::ranges::find(request.comparators, index, &hal::PwmStmBase::BreakSource::oneBasedIndex) != request.comparators.end())
+                return HilStatus::usage;
+
+            request.comparators.push_back({ hal::PwmStmBase::BreakSource::Peripheral::comparator, index, *activeHigh });
+        }
+
+        return request.comparators.empty() ? HilStatus::usage : HilStatus::done;
+    }
+
+    bool PwmFactoryStm::BreakRequest::Requested() const
+    {
+        return pin || !comparators.empty();
     }
 
     HilStatus PwmFactoryStm::ParseOutputs(const services::HilArguments& arguments, Request& request) const
@@ -499,8 +557,11 @@ namespace validation
                 status = pins.ClaimFunction(*output.complementaryPin, Function(complementaryFunctions[output.channel - 1]), timer, claimed.complementaryPins[i]);
         }
 
-        if (status == HilStatus::done && request.breakPin)
-            status = pins.ClaimFunction(*request.breakPin, Function(hal::PinConfigTypeStm::timerBreak), timer, claimed.breakPin);
+        if (status == HilStatus::done && request.breakInput.pin)
+            status = pins.ClaimFunction(*request.breakInput.pin, Function(hal::PinConfigTypeStm::timerBreak), timer, claimed.breakPin);
+
+        if (status == HilStatus::done && request.breakInput2.pin)
+            status = pins.ClaimFunction(*request.breakInput2.pin, Function(hal::PinConfigTypeStm::timerBreak2), timer, claimed.breakPin2);
 
         return status;
     }
@@ -516,14 +577,13 @@ namespace validation
         if (request.deadTime)
             config.deadTime.emplace().duration = std::chrono::nanoseconds(*request.deadTime);
 
-        if (request.breakPin || request.breakComparator)
-        {
-            auto& breakInput = config.breakInput.emplace();
-            breakInput.activeHigh = request.breakActiveHigh;
-            breakInput.automaticOutputEnable = request.breakAutomaticOutput;
-            breakInput.filter = request.breakFilter.value_or(0);
-            breakInput.comparator = request.breakComparator;
-        }
+        config.automaticOutputEnable = request.breakAutomaticOutput;
+
+        if (request.breakInput.Requested())
+            Configure(config.breakInput, request.breakInput.activeHigh, request.breakInput.filter.value_or(0), infra::MakeRange(request.breakInput.comparators));
+
+        if (request.breakInput2.Requested())
+            Configure(config.breakInput2, request.breakInput2.activeHigh, request.breakInput2.filter.value_or(0), infra::MakeRange(request.breakInput2.comparators));
 
         infra::BoundedVector<hal::PwmStmBase::ChannelConfig>::WithMaxSize<maximumChannels> channels;
         for (std::size_t i = 0; i != request.outputs.size(); ++i)
@@ -531,10 +591,11 @@ namespace validation
                 request.inverted, request.complementaryInverted, request.idleHigh, request.complementaryIdleHigh);
 
         auto& breakPin = PinOrDummy(claimed.breakPin);
+        auto& breakPin2 = PinOrDummy(claimed.breakPin2);
         if (request.synchronous)
-            driver.emplace<hal::SynchronousPwmStm>(timer, infra::MakeRange(channels), breakPin, config);
+            driver.emplace<hal::SynchronousPwmStm>(timer, infra::MakeRange(channels), breakPin, breakPin2, config);
         else
-            driver.emplace<hal::PwmStm>(timer, infra::MakeRange(channels), breakPin, config);
+            driver.emplace<hal::PwmStm>(timer, infra::MakeRange(channels), breakPin, breakPin2, config);
 
         auto& opened = handle.emplace(driver, request.outputs.size());
         opened.SetBaseFrequency(hal::Hertz(request.frequency));

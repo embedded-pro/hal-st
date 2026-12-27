@@ -76,6 +76,11 @@ def test_break():
     pass
 
 
+@scenario("comp.feature", "An active low break pin and a comparator on break input 2 each break the PWM output")
+def test_break_inputs():
+    pass
+
+
 @scenario("comp.feature", "The synchronous comparator reads but refuses edge interrupts")
 def test_synchronous():
     pass
@@ -337,9 +342,47 @@ def open_break(fw, ad3, need, comp_cfg):
     state = {"w": need.wavegen(follow["inp"]), "level": threshold_volts(brk["threshold"]), "pwm_dio": need.dio(brk["pin"])}
     below(ad3, comp_cfg, state)
     fw.comp.open(follow["index"], inp=follow["inp"], inm=brk["threshold"])
-    fw.pwm.open(brk["timer"], pins=[brk["pin"]], freq=brk["frequency"], brkcomp=follow["index"], brkfilter=brk["filter"])
+    fw.pwm.open(brk["timer"], pins=[brk["pin"]], freq=brk["frequency"], brkcomp=[follow["index"]], brkfilter=brk["filter"])
     fw.pwm.duty(brk["timer"], brk["duty"])
     return state
+
+
+@given("comparator 1 on break input 2 and an active low break pin, held high, of a running TIM1 CH1", target_fixture="follow")
+def open_both_breaks(fw, ad3, need, comp_cfg):
+    follow, brk = comp_cfg["follow"], comp_cfg["break"]
+    state = {
+        "w": need.wavegen(follow["inp"]),
+        "level": threshold_volts(brk["threshold"]),
+        "pwm_dio": need.dio(brk["pin"]),
+        "brk_dio": need.dio(brk["brk"]),
+    }
+    below(ad3, comp_cfg, state)
+    ad3.dio.drive(state["brk_dio"], 1)
+    fw.comp.open(follow["index"], inp=follow["inp"], inm=brk["threshold"])
+    fw.pwm.open(
+        brk["timer"],
+        pins=[brk["pin"]],
+        freq=brk["frequency"],
+        brk=brk["brk"],
+        brkpol="low",
+        brkfilter=brk["filter"],
+        brk2comp=[follow["index"]],
+        brk2filter=brk["filter"],
+    )
+    fw.pwm.duty(brk["timer"], brk["duty"])
+    return state
+
+
+@when("the break pin is driven low")
+def break_pin_low(ad3, comp_cfg, follow):
+    ad3.dio.drive(follow["brk_dio"], 0)
+    settle(comp_cfg)
+
+
+@when("the break pin is driven high")
+def break_pin_high(ad3, comp_cfg, follow):
+    ad3.dio.drive(follow["brk_dio"], 1)
+    settle(comp_cfg)
 
 
 @when("the PWM starts again")
