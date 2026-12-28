@@ -27,7 +27,7 @@ if (HALST_STANDALONE)
     FetchContent_Declare(
         emil
         GIT_REPOSITORY https://github.com/embedded-pro/embedded-infra-lib.git
-        GIT_TAG        141f5948fc585bc752554c70eb3d94ba2644a05a # Unreleased
+        GIT_TAG        2e2a3ba06deb910efb8ab6d2c87cad14db3550a3 # Unreleased
     )
 
     add_definitions(-DEMIL_ENABLE_TRACING=1)
